@@ -4,19 +4,25 @@
 
 ## 安装和切换
 
-安装包为 `local-dsh-archive-personal-0.1.0.tgz`，包含已编译的宿主和浏览器入口。宿主版本范围沿用上游的 DSH 0.2.2 系列。个人版与上游在同一工作区服务上注册归档操作。已装上游版时，请先在插件页停用 Archive Manager，切换后仅启用个人版。原会话沿用宿主归档标记，收藏沿用 `archive_manager_favorites`，入口偏好沿用 DSH_HOME 下的 `archive-manager/settings.json`。
+安装包为 `local-dsh-archive-personal-0.2.0.tgz`，包含已编译的宿主和浏览器入口。宿主版本范围沿用上游的 DSH 0.2.2 系列。个人版与上游在同一工作区服务上注册归档操作。已装上游版时，请先在插件页停用 Archive Manager，切换后仅启用个人版。原会话沿用宿主归档标记，收藏沿用 `archive_manager_favorites`，入口偏好沿用 DSH_HOME 下的 `archive-manager/settings.json`。
 
 Windows 桌面版在安装包所在目录执行以下命令。如果使用 Web，请把 `desktop` 改为 `web`。重新打开 DSH 后可在插件列表查看「个人归档」。
 
 ```powershell
 $dshCli = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-$archivePackage = (Resolve-Path '.\local-dsh-archive-personal-0.1.0.tgz').Path
+$archivePackage = (Resolve-Path '.\local-dsh-archive-personal-0.2.0.tgz').Path
 & $dshCli plugin --profile desktop add $archivePackage
 ```
 
 归档操作隐藏会话，恢复后可继续使用。永久删除会移除会话日志。若要切回上游版，请停用个人版、重新启用之前的 Archive Manager 并重新加载 DSH。
 
-## 本版改动
+## 搜索与预览
+
+搜索框同时查找标题和正文。「筛选」可调整项目、收藏、日期、搜索范围和排序。收起面板后，按钮上的数量表示仍在使用的筛选或排序条件。
+
+点击已归档会话的标题先查看只读预览。通过正文搜索进入预览时会定位并高亮命中词，也可切换为 Markdown 排版。按 Esc 返回列表，点击「打开完整会话」可进入会话。闲置整理和维护工具位于结果列表之后。
+
+## 性能与归档逻辑
 
 - 正文检索复用关键词的小写形式，减少长消息命中时的逐字符遍历。预览保留跨越截断边界的命中词。
 - 已归档页跳过闲置候选计算。未归档页按当前行直接检查会话状态。调整显示顺序可复用正文检索结果。

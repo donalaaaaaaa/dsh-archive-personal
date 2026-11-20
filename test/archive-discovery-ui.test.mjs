@@ -142,17 +142,19 @@ test("日期范围写入开始和结束，清空时清除条件", () => {
   assert.equal(calls[calls.length - 1][0], "clear", "点击清除按钮触发 onClear");
 });
 
-test("快速预览默认使用宿主排版并允许切换原文高亮", () => {
+test("快速预览无正文命中时使用宿主排版，有命中时先显示原文高亮", () => {
   const env = harness(); const MarkdownText = () => null;
-  const props = { t: key => key, MarkdownText, preview: { status: "ready", target: { query: "标题" }, value: { messages: [{ seq: 1, role: "assistant", text: "# 标题", truncated: false }], hasEarlier: false, hasLater: false } } };
+  const props = { t: key => key, MarkdownText, preview: { status: "ready", target: { query: "仅会话标题包含的词" }, value: { messages: [{ seq: 1, role: "assistant", text: "# 标题", truncated: false }], hasEarlier: false, hasLater: false } } };
   const nodes = node => Array.isArray(node) ? node.flatMap(nodes) : node && typeof node === "object" ? [node, ...nodes(node.children)] : [];
   let tree = env.render(() => env.tools.PreviewContent(props));
   assert.ok(nodes(tree).some(node => node.type === MarkdownText && node.props.text === "# 标题"));
-  const modes = nodes(tree).find(node => node.props?.options?.some(option => option.value === "raw"));
-  assert.ok(modes); modes.props.onChange("raw");
+  props.preview.target = { query: "标题" };
   tree = env.render(() => env.tools.PreviewContent(props));
   assert.equal(nodes(tree).some(node => node.type === MarkdownText), false);
   assert.ok(nodes(tree).some(node => node.type?.name === "HighlightedText"));
+  nodes(tree).find(node => node.props?.id === "dsham-preview-mode").props.onChange("formatted");
+  tree = env.render(() => env.tools.PreviewContent(props));
+  assert.ok(nodes(tree).some(node => node.type === MarkdownText));
 });
 
 test('预览按 Escape 只关闭自身，拦截外层设置关闭并在退出后清理监听', () => {

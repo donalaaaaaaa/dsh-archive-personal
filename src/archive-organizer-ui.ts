@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive. See NOTICE.
 import type { Translate, BatchProgress, BatchResult, OrganizeKind } from "./contracts.js";
 import { errorCode } from "./contracts.js";
 import { copySessionText } from "./archive-discovery.js";
@@ -5,6 +6,7 @@ import { Disclosure, NumberField } from "./plugin-ui.js";
 import type { CacheRepairState } from "./cache-rebuild-client.js";
 import type { CacheRebuildResult } from "./cache-rebuild-contract.js";
 interface OrganizerPanelProps {
+ placement?: "feedback" | "tools";
  t: Translate; archived: boolean; busy: boolean; ready: boolean; days: string | number; onDays(value: string): void;
  count: number; onPreview(): void; progress?: BatchProgress | null; result?: (BatchResult & { kind?: OrganizeKind }) | null;
  onRetry(): void; undoCount: number; onUndo(): void; onReload(): void;
@@ -17,6 +19,29 @@ function formatBytes(bytes?: number): string {
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
   return (bytes / (1024 * 1024)).toFixed(1) + " MB";
 }
+const organizerCss = `
+.dsham_maintenance{margin-block:12px 4px;border-top:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+.dsham_maintenance>summary{cursor:pointer;padding:11px 4px;font-size:13px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.dsham_maintenance>summary::marker{color:var(--dsw-alias-label-secondary)}
+.dsham_maintenance>summary:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px;border-radius:4px}
+.dsham_maintenance>summary>span{margin-inline-start:10px;font-size:12px;font-weight:400;color:var(--dsw-alias-label-secondary)}
+.dsham_organizer{display:grid;gap:6px;padding:10px 12px;border-top:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}
+.dsham_batchFeedback{display:grid;gap:6px;margin:0 0 8px;padding:8px 10px;border-inline-start:2px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2);border-radius:4px;font-size:13px}
+.dsham_resultLine{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:10px;row-gap:4px}
+.dsham_organizerControls{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.dsham_organizer label{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--dsw-alias-label-primary)}
+.dsham_number{width:88px;height:32px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
+.dsham_number:hover{border-color:var(--dsw-alias-border-l3)}
+.dsham_number:focus{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
+.dsham_disclosure{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}
+.dsham_foldChevron{transition:transform 150ms ease}
+.dsham_foldChevron.is-open{transform:rotate(180deg)}
+.dsham_organizer p,.dsham_batchFeedback p{margin:0;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dsham_batchFeedback progress{width:100%}
+.dsham_batchFeedback details{font-size:12px;overflow-wrap:anywhere}
+.dsham_archivePreview{max-height:260px;overflow:auto;display:grid;gap:8px;padding:8px 0}
+.dsham_archivePreview label{display:flex;gap:8px;align-items:center;overflow-wrap:anywhere}
+`;
 /** 整理控件沿用归档页按钮与颜色，避免复制完整设置页。 */
 export function createOrganizerPanel(React: typeof import("react"), Button?: import("react").ComponentType<Record<string, unknown>>) {
   const h = React.createElement;
@@ -39,9 +64,14 @@ export function createOrganizerPanel(React: typeof import("react"), Button?: imp
     return h(Disclosure, { title, open, onToggle: () => setOpen(value => !value) }, list, copy,
       copyStatus && h("p", { role: copyStatus.failed ? "alert" : "status" }, copyStatus.message));
   }
-  return function OrganizerPanel({ t, archived, busy, ready, days, onDays, count, onPreview, progress, result, onRetry, undoCount, onUndo, onReload, orphanCount = 0, orphanSizeBytes = 0, orphanCleaning = false, onCleanOrphans, cacheCount = 0, cacheRepair, onRebuildCaches, onRetryCaches, onReloadCaches, onDismissCaches }: OrganizerPanelProps) {
+  return function OrganizerPanel({ placement, t, archived, busy, ready, days, onDays, count, onPreview, progress, result, onRetry, undoCount, onUndo, onReload, orphanCount = 0, orphanSizeBytes = 0, orphanCleaning = false, onCleanOrphans, cacheCount = 0, cacheRepair, onRebuildCaches, onRetryCaches, onReloadCaches, onDismissCaches }: OrganizerPanelProps) {
+    const showTools = placement !== "feedback";
+    const showFeedback = placement !== "tools";
+    const hasDiagnostics = orphanCount > 0 || cacheCount > 0;
     return h(React.Fragment, null,
-      h("style", null, ".dsham_organizer,.dsham_batchFeedback{display:grid;gap:12px;margin:0 0 16px;padding:14px 16px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-2)}.dsham_organizerControls{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.dsham_organizer label{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--dsw-alias-label-primary)}.dsham_number{width:88px;height:32px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}.dsham_number:hover{border-color:var(--dsw-alias-border-l3)}.dsham_number:focus{outline:none;border-color:var(--dsw-alias-state-business-primary)}.dsham_disclosure{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}.dsham_foldChevron{transition:transform 150ms ease}.dsham_foldChevron.is-open{transform:rotate(180deg)}.dsham_organizer p,.dsham_batchFeedback p{margin:0;font-size:12px;color:var(--dsw-alias-label-secondary)}.dsham_batchFeedback progress{width:100%}.dsham_batchFeedback details{font-size:12px;overflow-wrap:anywhere}.dsham_archivePreview{max-height:260px;overflow:auto;display:grid;gap:8px;padding:8px 0}.dsham_archivePreview label{display:flex;gap:8px;align-items:center;overflow-wrap:anywhere}"),
+      showTools && h("style", null, organizerCss),
+      showTools && (!archived || !ready || hasDiagnostics) && h("details", { className: "dsham_maintenance" },
+        h("summary", null, t("organizer.tools"), hasDiagnostics && h("span", null, t("organizer.maintenanceAvailable"))),
       (!archived || !ready) && h("div", { className: "dsham_organizer" }, h("div", { className: "dsham_organizerControls" },
         !ready && textButton(t("organizer.reloadFavorites"), { disabled: busy, onClick: onReload }),
         !archived && h(React.Fragment, null,
@@ -56,9 +86,11 @@ export function createOrganizerPanel(React: typeof import("react"), Button?: imp
       cacheCount > 0 && h("div", { className: "dsham_organizer" },
         h("div", { className: "dsham_organizerControls" }, h("strong", null, t("organizer.cacheTitle", { n: cacheCount })),
           onRebuildCaches && textButton(t(cacheRepair?.busy ? "organizer.cacheRebuilding" : "organizer.cacheRebuild"), { disabled: busy || cacheRepair?.busy, onClick: onRebuildCaches })),
-        h("p", null, t("organizer.cacheDesc"))),
-      cacheRepair && (cacheRepair.result || cacheRepair.progress || cacheRepair.error || cacheRepair.refreshError) && h("section", { className: "dsham_batchFeedback", "aria-label": t("organizer.cacheRebuild") },
-        cacheRepair.progress && h("div", { role: "status" }, h("progress", { value: cacheRepair.progress.done, max: Math.max(1, cacheRepair.progress.total) }), t("organizer.progressCount", cacheRepair.progress)),
+        h("p", null, t("organizer.cacheDesc")))),
+      showFeedback && orphanCleaning && h("p", { className: "dsham_batchFeedback", role: "status" }, t("organizer.cleaning")),
+      showFeedback && cacheRepair && (cacheRepair.busy || cacheRepair.result || cacheRepair.progress || cacheRepair.error || cacheRepair.refreshError) && h("section", { className: "dsham_batchFeedback", "aria-label": t("organizer.cacheRebuild") },
+        cacheRepair.busy && !cacheRepair.progress && h("p", { role: "status" }, t("organizer.cacheRebuilding")),
+        cacheRepair.progress && h("div", { role: "status" }, h("progress", { "aria-label": t("organizer.cacheRebuild"), value: cacheRepair.progress.done, max: Math.max(1, cacheRepair.progress.total) }), t("organizer.progressCount", cacheRepair.progress)),
         cacheRepair.result && h("div", { role: "status" }, h("p", null, t("organizer.result", { succeeded: cacheRepair.result.rebuiltSessionIds.length, skipped: cacheRepair.result.skippedSessionIds.length, failed: cacheRepair.result.failures.length })),
           !!cacheRepair.result.missingSourceSessionIds?.length && h("p", null, t("organizer.cacheMissing", { n: cacheRepair.result.missingSourceSessionIds.length })),
           cacheRepair.result.failures.length > 0 && h(FailureDetails, { title: t("organizer.failureDetails"), failures: cacheRepair.result.failures, separator: t("common.separator"), cacheTranslate: t }),
@@ -68,13 +100,13 @@ export function createOrganizerPanel(React: typeof import("react"), Button?: imp
         h("div", { className: "dsham_organizerControls" },
           onReloadCaches && textButton(t("organizer.cacheCheck"), { disabled: busy || cacheRepair.busy, onClick: onReloadCaches }),
           onDismissCaches && textButton(t("organizer.dismiss"), { disabled: busy || cacheRepair.busy, onClick: onDismissCaches }))),
-      (progress || result || undoCount > 0) && h("section", { className: "dsham_batchFeedback", "aria-label": t("organizer.feedback") },
+      showFeedback && (progress || result || undoCount > 0) && h("section", { className: "dsham_batchFeedback", "aria-label": t("organizer.feedback") },
       progress && h("div", { role: "status", "aria-live": "polite" },
         h("progress", { value: progress.done, max: Math.max(1, progress.total), "aria-label": t("organizer.progress") }),
         t("organizer.progressCount", { done: progress.done, total: progress.total })),
       result && h("div", { role: "status" },
-        h("strong", null, t(`organizer.${result.kind ?? "archive"}Result`)),
-        h("p", null, t("organizer.result", { succeeded: result.succeeded.length, skipped: result.skipped.length, failed: result.failures.length })),
+        h("div", { className: "dsham_resultLine" }, h("strong", null, t(`organizer.${result.kind ?? "archive"}Result`)),
+          h("p", null, t("organizer.result", { succeeded: result.succeeded.length, skipped: result.skipped.length, failed: result.failures.length }))),
         result.failures.length > 0 && h(FailureDetails, { title: t("organizer.failureDetails"), failures: result.failures, separator: t("common.separator") }),
         result.refreshError && h("p", { role: "alert" }, t("organizer.refreshError", { detail: result.refreshError })),
         result.remaining.length > 0 && textButton(t("organizer.retry", { n: result.remaining.length }), { disabled: busy, onClick: onRetry })),
@@ -85,6 +117,7 @@ export function createOrganizerPanel(React: typeof import("react"), Button?: imp
 }
 
 export const organizerZh = {
+  "organizer.tools": "整理与维护", "organizer.maintenanceAvailable": "有待处理项",
   "organizer.cacheMissing": "跳过 {n} 条：原始日志不存在",
   "organizer.cacheFailure.lookup": "查找原始日志",
   "organizer.cacheFailure.read": "读取原始日志",
@@ -116,6 +149,7 @@ export const organizerZh = {
 };
 
 export const organizerEn = {
+  "organizer.tools": "Organization and maintenance", "organizer.maintenanceAvailable": "Items to review",
   "organizer.cacheMissing": "Skipped {n}: original log not found",
   "organizer.cacheFailure.lookup": "Locate original log",
   "organizer.cacheFailure.read": "Read original log",
@@ -147,6 +181,7 @@ export const organizerEn = {
 };
 
 export const organizerRu = {
+  "organizer.tools": "Организация и обслуживание", "organizer.maintenanceAvailable": "Требуется проверка",
   "organizer.cacheMissing": "Пропущено: {n} (исходный журнал не найден)",
   "organizer.cacheFailure.lookup": "Поиск исходного журнала",
   "organizer.cacheFailure.read": "Чтение исходного журнала",
@@ -177,6 +212,7 @@ export const organizerRu = {
   "organizer.orphanCleanSuccess": "Успешно очищено {n} осиротевших подагентов."
 };
 export const organizerJa = {
+  "organizer.tools": "整理とメンテナンス", "organizer.maintenanceAvailable": "要確認の項目あり",
   "organizer.cacheMissing": "{n} 件をスキップ：元のログが存在しません",
   "organizer.cacheFailure.lookup": "元のログを検索",
   "organizer.cacheFailure.read": "元のログを読み取り",
@@ -224,6 +260,7 @@ export const organizerJa = {
 };
 
 export const organizerEs = {
+  "organizer.tools": "Organización y mantenimiento", "organizer.maintenanceAvailable": "Hay elementos por revisar",
   "organizer.cacheMissing": "Omitidas: {n} (no se encontró el registro original)",
   "organizer.cacheFailure.lookup": "Localizar el registro original",
   "organizer.cacheFailure.read": "Leer el registro original",
@@ -271,6 +308,7 @@ export const organizerEs = {
 };
 
 export const organizerFr = {
+  "organizer.tools": "Organisation et maintenance", "organizer.maintenanceAvailable": "Éléments à vérifier",
   "organizer.cacheMissing": "Éléments ignorés : {n} (journal d’origine introuvable)",
   "organizer.cacheFailure.lookup": "Rechercher le journal d’origine",
   "organizer.cacheFailure.read": "Lire le journal d’origine",
@@ -318,6 +356,7 @@ export const organizerFr = {
 };
 
 export const organizerDe = {
+  "organizer.tools": "Organisation und Wartung", "organizer.maintenanceAvailable": "Einträge zur Prüfung",
   "organizer.cacheMissing": "Übersprungen: {n} (ursprüngliches Protokoll nicht gefunden)",
   "organizer.cacheFailure.lookup": "Ursprüngliches Protokoll suchen",
   "organizer.cacheFailure.read": "Ursprüngliches Protokoll lesen",
@@ -365,6 +404,7 @@ export const organizerDe = {
 };
 
 export const organizerPt = {
+  "organizer.tools": "Organização e manutenção", "organizer.maintenanceAvailable": "Itens para revisar",
   "organizer.cacheMissing": "Ignorados: {n} (registro original não encontrado)",
   "organizer.cacheFailure.lookup": "Localizar o registro original",
   "organizer.cacheFailure.read": "Ler o registro original",

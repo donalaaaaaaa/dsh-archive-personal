@@ -91,12 +91,13 @@ test("弹窗底部按钮用宿主默认尺寸，危险操作统一自带红色�
   assert.doesNotMatch(client, /dsham_archiveWorkspaceConfirm/);
   assert.doesNotMatch(client, /border-color:var\(--dsw-alias-state-error-primary\)!important/);
 });
-test("预览弹窗直挂 body 并配置防穿透实色底、遮罩模糊与标准关闭按钮", async () => {
+test("预览通过原生模态层逃逸包含块，保留清晰的遮罩与关闭按钮", async () => {
   const client = await readFile(clientPath, "utf8");
 
-  // 1. 宽版预览弹窗显式 portalToBody 脱离 .dsham_settings 的 container-type 包含块
+  // The browser places the modal in its top layer while its DOM stays inside the settings host.
   assert.match(client, /className:\s*\"dsham_modalWide\"/);
-  assert.match(client, /portalToBody:\s*true/);
+  assert.match(client, /jsxs\)\("dialog", \{ ref: dialogRef/);
+  assert.match(client, /dialog\.showModal\(\)/);
   assert.match(client, /resolvedCloseLabel/);
 
   // 2. 遮罩层与卡片具备防穿透实色与高斯模糊
@@ -127,7 +128,7 @@ test("工作区分组折叠状态与文件夹图标及隐藏边框正确联动",
   assert.match(client, /\.dsham_settingsList\[hidden\]\{display:none!important;border:0!important\}/);
 });
 
-test("工作区分组采用技能管理同款一体化卡片，列表超紧凑40px并美化暗色复选框", async () => {
+test("工作区分组采用技能管理同款一体化卡片，列表行高46px并美化暗色复选框", async () => {
   const client = await readFile(clientPath, "utf8");
 
   // 1. 工作区卡片一体化与标题栏
@@ -135,10 +136,10 @@ test("工作区分组采用技能管理同款一体化卡片，列表超紧凑40
   assert.match(client, /\.dsham_settingsGroupHeading\{[^}]*min-height:38px/);
   assert.match(client, /\.dsham_settingsList\{[^}]*border-top:1px solid var\(--dsw-alias-border-l2\)/);
 
-  // 2. 超紧凑行高 40px 与紧凑间距
-  assert.match(client, /\.dsham_settingsRow\{[^}]*min-height:40px/);
+  // 2. 舒适行高 46px 与紧凑间距
+  assert.match(client, /\.dsham_settingsRow\{[^}]*min-height:46px/);
   assert.match(client, /\.dsham_settingsRow\{[^}]*padding:4px 10px/);
-  assert.match(client, /\.dsham_settingsTitleLink\{[^}]*line-height:16px/);
+  assert.match(client, /\.dsham_settingsTitleLink\{[^}]*line-height:20px/);
 
   // 3. 复选框对齐宿主原语 Checkbox 规范，使用原生 accent-color 与焦点外框，禁止手绘破坏暗黑模式
   assert.match(client, /\.dsham_checkbox\{[^}]*accent-color:var\(--dsw-alias-brand-primary\)/);

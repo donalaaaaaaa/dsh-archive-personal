@@ -104,18 +104,32 @@ export function createDiscoveryTools(React: ReactNamespace, host: { Button?: Hos
       (state.status === "error" || (state.status === "ready" && state.failures.length > 0)) && textButton(t("discovery.retry"), { onClick: state.retry }));
   }
   function PreviewContent({ preview, t, MarkdownText }: { preview: PreviewState & { target?: PreviewTarget | null; retry(): void }; t: Translate; MarkdownText?: ComponentType<MarkdownProps> }) {
-    const [raw, setRaw] = React.useState(false);
+    const [mode, setMode] = React.useState<"raw" | "formatted" | null>(null);
+    const scroller = React.useRef<HTMLDivElement>(null);
+    const query = preview.target?.query?.trim() ?? "";
+    const hasMatch = React.useMemo(() => Boolean(query && preview.value?.messages.some(message => findTextRange(message.text, query))), [preview.value, query]);
+    const raw = mode === "raw" || (mode === null && hasMatch);
+    React.useEffect(() => {
+      const container = scroller.current;
+      const hit = container?.querySelector("mark");
+      if (!container || !hit || !raw) return;
+      const top = container.getBoundingClientRect().top;
+      const offset = hit.getBoundingClientRect().top - top;
+      if (offset < 0 || offset > container.clientHeight * 0.7) {
+        container.scrollTop += offset - container.clientHeight * 0.35;
+      }
+    }, [raw, query, preview.value]);
     if (preview.status === "loading") return h("p", { role: "status" }, t("discovery.loading"));
     if (preview.status === "error") return h("div", null, h("p", { role: "alert" }, preview.error), textButton(t("discovery.retry"), { onClick: preview.retry }));
     const value = preview.value;
     if (!value) return null;
-    return h("div", { className: "dsham_previewMessages" },
+    return h("div", { className: "dsham_previewMessages", ref: scroller },
       h("div", { className: "dsham_previewToolbar" },
         h("span", { title: t("discovery.previewHint") }, t("discovery.readOnly"), " · ", t("discovery.messageCount", { n: value.messages.length })),
         MarkdownText && h(host.SegmentedControl ?? "div", {
           id: "dsham-preview-mode", label: t("discovery.displayMode"), value: raw ? "raw" : "formatted",
           options: [{ value: "formatted", label: t("discovery.formatted") }, { value: "raw", label: t("discovery.raw") }],
-          onChange: (value: string) => setRaw(value === "raw")
+          onChange: (value: string) => setMode(value === "raw" ? "raw" : "formatted")
         })),
       value.hasEarlier && h("p", null, t("discovery.earlier")),
       !value.messages.length && h("p", null, t("discovery.empty")),
@@ -160,13 +174,13 @@ export const discoveryCss = [
   ".dsham_dateDay.is-today::after{content:'';position:absolute;bottom:2px;width:3px;height:3px;border-radius:50%;background:var(--dsw-alias-state-business-primary)}",
   ".dsham_dateDay.is-start.is-today::after,.dsham_dateDay.is-end.is-today::after{background:#fff}",
   ".dsham_discoveryStatus{font-size:12px;margin-bottom:12px;overflow-wrap:anywhere}",
-  ".dsham_settingsSnippet{display:block;width:100%;padding:0;margin:4px 0 0;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}",
+  ".dsham_settingsSnippet{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;width:100%;padding:0;margin:4px 0 0;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1.5;text-align:left;overflow:hidden;overflow-wrap:anywhere;cursor:pointer}",
   ".dsham_previewMessages{max-height:65vh;overflow:auto;overflow-wrap:anywhere;padding-right:8px}",
   ".dsham_previewToolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;color:var(--dsw-alias-label-secondary);font-size:12px}",
   ".dsham_previewRole{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:13px}",
   ".dsham_previewRole>span{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--dsw-alias-bg-layer-3);font-size:11px}",
   ".dsham_previewRole[data-role=user]>span{color:var(--dsw-alias-state-business-primary)}",
-  ".dsham_previewRaw{white-space:pre-wrap;font:13px/1.8 ui-monospace,monospace;overflow-wrap:anywhere}",
+  ".dsham_previewRaw{margin:0;white-space:pre-wrap;font:inherit;font-size:14px;line-height:1.7;overflow-wrap:anywhere}",
   ".dsham_previewMessage pre:not(.dsham_previewRaw){white-space:pre;overflow-x:auto;max-width:100%}",
   ".dsham_previewMessage table{display:block;max-width:100%;overflow-x:auto}",
   ".dsham_previewMessage img{max-width:100%}",

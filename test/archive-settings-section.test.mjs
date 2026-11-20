@@ -44,23 +44,14 @@ test("归档设置页保留筛选并移除重复的全量操作入口", async ()
   assert.doesNotMatch(client, /chatType === "all"/);
 });
 
-test("归档设置页在标题区提供项目与反馈入口，不混入批量操作", async () => {
+test("面板标题保持紧凑，上游项目出处可从插件文档查阅", async () => {
   const client = await readFile(clientPath, "utf8");
-
-  assert.match(client, /className: "dsham_settingsTitleRow"/);
-  assert.match(client, /https:\/\/github\.com\/MichengAI\/dsh-archive-manager/);
-  assert.match(client, /function GithubMark16\(\)/);
-  assert.match(client, /GithubMark16, \{\}/);
-  assert.match(client, /https:\/\/github\.com\/MichengAI\/dsh-archive-manager\/issues/);
-  assert.match(client, /FeedbackIcon/);
-  assert.doesNotMatch(client, /IconDislikeOutline16/);
-  assert.match(client, /"archives\.viewProject": "GitHub"/);
-  assert.equal((client.match(/"archives\.viewProject": "GitHub"/g) ?? []).length, 8);
-  assert.match(client, /"archives\.feedback": "上游问题"/);
-  assert.match(client, /"archives\.feedback": "Upstream issues"/);
-  assert.equal((client.match(/className: "dsham_settingsTitleRow"/g) ?? []).length, 1);
-  assert.equal((client.match(/https:\/\/github\.com\/MichengAI\/dsh-archive-manager\/issues/g) ?? []).length, 1);
-  assert.doesNotMatch(client, /dsham_settingsHeaderActions[\s\S]{0,700}archives\.viewProject/);
+  const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+  const header = client.slice(client.indexOf('className: "dsham_settingsHeader"'), client.indexOf('id: "dsham-archive-panel"'));
+  assert.match(header, /"h2", \{ children: t\("archives\.title"\)/);
+  assert.match(header, /SegmentedTabs/);
+  assert.doesNotMatch(header, /window\.open|archives\.description|dsham_settingsHeaderCard/);
+  assert.match(readme, /github\.com\/MichengAI\/dsh-archive-manager/);
 });
 
 test("归档设置页原型支持筛选内全选、跨项目选择与确认批量操作", async () => {
@@ -176,7 +167,7 @@ test("删除文案中英键齐全，并统一使用子代理用语", async () =>
 test("归档设置页筛选使用宿主官方原语 Menu，而不是原生 select 或 AntdSelect", async () => {
   const client = await readFile(clientPath, "utf8");
 
-  assert.match(client, /function ArchiveProjectSelect/);
+  assert.match(client, /function ArchiveFilterSelect/);
   assert.match(client, /Menu/);
   assert.doesNotMatch(client, /className: "dsham_selectMenu"/);
   assert.doesNotMatch(client, /\.dsham_selectMenu\{/);

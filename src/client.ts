@@ -54,19 +54,34 @@ export function startArchiveClient(require: HostRequire) {
 		function movableWorkspaces<T extends { sessionIds?: readonly string[] }>(items: readonly T[], sessionId: string): readonly T[] {
 			return items.filter((workspace) => !workspace.sessionIds?.includes(sessionId));
 		}
-		function SettingsModal({ open, onClose, title, description, footer, children, className, width, portalToBody = false, closeLabel, t }: { open: boolean; onClose(): void; title: ReactNode; description?: ReactNode; footer?: ReactNode; children?: ReactNode; className?: string; width?: number; portalToBody?: boolean; closeLabel?: string; t: Translate }) {
+		function SettingsModal({ open, onClose, title, description, footer, children, className, width, closeLabel, t }: { open: boolean; onClose(): void; title: ReactNode; description?: ReactNode; footer?: ReactNode; children?: ReactNode; className?: string; width?: number; closeLabel?: string; t: Translate }) {
 			const anchor = react.useRef<HTMLSpanElement>(null);
-			// 设置壳会把 body 下的外部分支标成 inert。宿主 Modal 固定挂到 body，
-			// 所以这里自己门户到所属归档页；没有归档页时才回退 body。宽版预览浮层使用 portalToBody 直挂 body 脱离局部包含块。
+			const dialogRef = react.useRef<HTMLDialogElement>(null);
+			// Keep the portal in its host settings section. showModal places it in the browser's top layer.
 			const getContainer = react.useCallback(() => anchor.current?.closest<HTMLElement>(".dsham_settings") ?? document.body, []);
 			const [container, setContainer] = react.useState<HTMLElement | null>(null);
 			react.useEffect(() => {
 				if (!open) { setContainer(null); return; }
-				setContainer(portalToBody ? (typeof document !== "undefined" ? document.body : null) : getContainer());
-			}, [open, getContainer, portalToBody]);
+				setContainer(getContainer());
+			}, [open, getContainer]);
 			react.useEffect(() => {
 				if (!open) return;
 				const onKey = (event: KeyboardEvent) => {
+					if (event.key === "Tab") {
+						const dialog = dialogRef.current;
+						if (!dialog?.open || event.altKey || event.ctrlKey || event.metaKey) return;
+						const controls = Array.from(dialog.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, summary, [tabindex]"))
+							.filter(control => control.tabIndex >= 0 && control.getClientRects().length > 0 && !control.matches(":disabled") && !control.closest("[inert]"));
+						const first = controls[0];
+						const last = controls.at(-1);
+						if (!first || !last) return;
+						const active = document.activeElement;
+						if (dialog.contains(active) && active !== (event.shiftKey ? first : last)) return;
+						event.preventDefault();
+						event.stopImmediatePropagation();
+						(event.shiftKey ? last : first).focus();
+						return;
+					}
 					if (event.key !== "Escape") return;
 					event.preventDefault();
 					event.stopPropagation();
@@ -76,10 +91,22 @@ export function startArchiveClient(require: HostRequire) {
 				window.addEventListener("keydown", onKey, true);
 				return () => window.removeEventListener("keydown", onKey, true);
 			}, [open, onClose]);
+			react.useEffect(() => {
+				const dialog = dialogRef.current;
+				if (!open || !dialog) return;
+				const trigger = document.activeElement;
+				dialog.showModal();
+				return () => {
+					dialog.close();
+					if (trigger instanceof HTMLElement && trigger.isConnected && document.activeElement === document.body) {
+						trigger.focus({ preventScroll: true });
+					}
+				};
+			}, [open, container]);
 			const resolvedCloseLabel = closeLabel || t("common.close");
-			const dialog = (0, react_jsx_runtime.jsxs)("div", { className: "dsham_modalRoot", role: "presentation", children: [
+			const dialog = (0, react_jsx_runtime.jsxs)("dialog", { ref: dialogRef, className: "dsham_modalRoot", "aria-label": typeof title === "string" ? title : undefined, onCancel: (event: { preventDefault(): void }) => { event.preventDefault(); onClose(); }, children: [
 				(0, react_jsx_runtime.jsx)("div", { className: "dsham_modalMask", onClick: onClose }),
-				(0, react_jsx_runtime.jsxs)("div", { role: "dialog", "aria-modal": true, "aria-label": typeof title === "string" ? title : undefined, className: clsx("dsham_modalDialog", className), style: { width: width ?? 560 }, children: [
+				(0, react_jsx_runtime.jsxs)("div", { className: clsx("dsham_modalDialog", className), style: { width: width ?? 560 }, children: [
 					(0, react_jsx_runtime.jsxs)("div", { className: "dsham_modalHeader", children: [
 						(0, react_jsx_runtime.jsx)("h2", { title: typeof title === "string" ? title : undefined, children: title }),
 						(0, react_jsx_runtime.jsx)("button", {
@@ -385,10 +412,13 @@ export function startArchiveClient(require: HostRequire) {
 		const DANGER_BUTTON_CSS = ".dsham_btnDanger:not(:disabled){color:var(--dsw-alias-state-error-primary,#ef7272);border-color:var(--dsw-alias-state-error-primary,#ef7272)}";
 		ensurePluginStyle("dsh-archive-manager/DangerButton.css", DANGER_BUTTON_CSS);
 		/** 图标按钮类同时用于设置页宿主按钮和侧栏原生按钮，必须全局注入，否则侧栏先于设置页渲染时没有样式。 */
-		const ICON_ACTION_CSS = ".dsham_iconAction{display:inline-flex!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;width:22px!important;min-width:22px!important;height:22px!important;padding:0!important;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm,8px)!important;background:transparent;color:var(--dsw-alias-label-secondary)}.dsham_iconAction:not(:disabled):hover{color:var(--dsw-alias-link,#4176e6)!important;border-color:var(--dsw-alias-link,#4176e6)!important}.dsham_iconAction.dsham_iconDanger{color:var(--dsw-alias-state-error-primary,#ef7272)!important;border-color:var(--dsw-alias-state-error-primary,#ef7272)!important}.dsham_iconAction.dsham_iconDanger:not(:disabled):hover{color:var(--dsw-alias-state-error-primary,#ef7272)!important;border-color:var(--dsw-alias-state-error-primary,#ef7272)!important}.dsham_iconAction svg{width:16px!important;height:16px!important;flex:none!important}";
+		const ICON_ACTION_CSS = ".dsham_iconAction{display:inline-flex!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;width:22px!important;min-width:22px!important;height:22px!important;padding:0!important;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm,8px)!important;background:transparent;color:var(--dsw-alias-label-secondary)}.dsham_iconAction:not(:disabled):hover{color:var(--dsw-alias-link,#4176e6)!important;border-color:var(--dsw-alias-link,#4176e6)!important}.dsham_iconAction.dsham_iconDanger{color:var(--dsw-alias-state-error-primary,#ef7272)!important;border-color:var(--dsw-alias-state-error-primary,#ef7272)!important}.dsham_iconAction.dsham_iconDanger:not(:disabled):hover{color:var(--dsw-alias-state-error-primary,#ef7272)!important;border-color:var(--dsw-alias-state-error-primary,#ef7272)!important}.dsham_iconAction svg{width:16px!important;height:16px!important;flex:none!important}"
+			+ ".dsham_settingsGroup .dsham_iconAction{width:30px!important;min-width:30px!important;height:30px!important;border-color:transparent;background:transparent}"
+			+ ".dsham_settingsGroup .dsham_iconAction:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover)}"
+			+ "@media(pointer:coarse){.dsham_settingsGroup .dsham_iconAction{width:40px!important;min-width:40px!important;height:40px!important}}";
 		ensurePluginStyle("dsh-archive-manager/IconAction.css", ICON_ACTION_CSS);
 		/** 模态与确认卡片基础样式全局注入，防止侧栏触发删除时因未进过设置页而无样式。 */
-		const ARCHIVE_MODAL_CSS = ".dsham_modalRoot{position:fixed;inset:0;z-index:1200;display:grid;place-items:center;padding:24px}.dsham_modalMask{position:absolute;inset:0;background:var(--dsw-alias-bg-mask-1,rgb(0 0 0 / 45%));backdrop-filter:var(--dsw-mask-blur,blur(16px));-webkit-backdrop-filter:var(--dsw-mask-blur,blur(16px))}.dsham_modalDialog{position:relative;display:flex;flex-direction:column;gap:12px;box-sizing:border-box;max-width:calc(100vw - 48px);max-height:min(85vh,760px);padding:22px 24px 20px;overflow:hidden;border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.2));border-radius:var(--dsw-radius-panel,28px);background-color:var(--dsw-alias-surface-overlay,var(--dsw-alias-bg-base,Canvas));background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-surface-overlay,Canvas));backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent,0 16px 40px rgb(0 0 0 / 24%))}.dsham_modalHeader{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none}.dsham_modalHeader h2,.dsham_modalDialog h2{margin:0;font-size:16px;line-height:24px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}.dsham_modalClose{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;padding:0;border:none;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none;transition:background-color .15s ease,color .15s ease}.dsham_modalClose:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.dsham_modalClose svg{display:block;width:14px;height:14px}.dsham_modalDialog>p{margin:0;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px}.dsham_modalBody{display:flex;flex-direction:column;gap:12px;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}.dsham_modalFooter{display:flex;flex:none;align-items:center;justify-content:flex-end;gap:8px}.dsham_modalWide{width:min(900px,calc(100vw - 48px))!important;max-height:min(88vh,820px)!important}.dsham_modalWide .dsham_modalBody{overflow:hidden}.dsham_modalWide .dsham_previewMessages{max-height:none;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}";
+		const ARCHIVE_MODAL_CSS = ".dsham_modalRoot{box-sizing:border-box;position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;border:0;background:transparent;color:inherit;padding:clamp(8px,3vw,24px)}.dsham_modalRoot[open]{display:grid;place-items:center}.dsham_modalRoot::backdrop{background:transparent}.dsham_modalMask{position:absolute;inset:0;background:var(--dsw-alias-bg-mask-1,rgb(0 0 0 / 45%));backdrop-filter:var(--dsw-mask-blur,blur(16px));-webkit-backdrop-filter:var(--dsw-mask-blur,blur(16px))}.dsham_modalDialog{position:relative;display:flex;flex-direction:column;gap:12px;box-sizing:border-box;max-width:calc(100vw - 48px);max-height:min(85vh,760px);padding:22px 24px 20px;overflow:hidden;border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.2));border-radius:var(--dsw-radius-panel,28px);background-color:var(--dsw-alias-surface-overlay,var(--dsw-alias-bg-base,Canvas));background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-surface-overlay,Canvas));backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent,0 16px 40px rgb(0 0 0 / 24%))}.dsham_modalHeader{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none}.dsham_modalHeader h2,.dsham_modalDialog h2{margin:0;font-size:16px;line-height:24px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}.dsham_modalClose{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;padding:0;border:none;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none;transition:background-color .15s ease,color .15s ease}.dsham_modalClose:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.dsham_modalClose svg{display:block;width:14px;height:14px}.dsham_modalDialog>p{margin:0;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px}.dsham_modalBody{display:flex;flex-direction:column;gap:12px;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}.dsham_modalFooter{display:flex;flex:none;align-items:center;justify-content:flex-end;gap:8px}.dsham_modalWide{width:min(900px,calc(100vw - 48px))!important;max-height:min(88vh,820px)!important}.dsham_modalWide .dsham_modalBody{overflow:hidden}.dsham_modalWide .dsham_previewMessages{max-height:none;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}";
 		ensurePluginStyle("dsh-archive-manager/Modal.css", ARCHIVE_MODAL_CSS);
 		/** 侧边栏行内就地确认卡片样式：完全对齐官方原生 MenuSurface 材质与无箭头悬浮设计 */
 		const SIDEBAR_POPOVER_CSS = ".dsham_sidebarCardRoot{position:fixed;inset:0;z-index:1200;pointer-events:none}.dsham_sidebarCardBackdrop{position:fixed;inset:0;pointer-events:auto;background:transparent}.dsham_sidebarCard{position:fixed;pointer-events:auto;box-sizing:border-box;width:290px;max-height:calc(100vh - 32px);overflow-y:auto;padding:16px 18px 14px;border-radius:var(--dsw-radius-lg,14px);background:var(--dsw-menu-surface-fill);backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));border:none;box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-label-primary);display:flex;flex-direction:column;gap:8px}.dsham_sidebarCardTitle{margin:0;font-size:14px;font-weight:600;line-height:20px;color:var(--dsw-alias-label-primary)}.dsham_sidebarCardDesc{margin:0;font-size:13px;line-height:18px;color:var(--dsw-alias-label-secondary)}.dsham_sidebarCardError{margin-top:2px;font-size:12px;line-height:16px;color:var(--dsw-alias-state-error-primary,#ef7272);white-space:pre-line}.dsham_sidebarCardFooter{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:10px}.dsham_sidebarCardBtn{border:none;background:transparent;padding:5px 12px;border-radius:var(--dsw-radius-sm,6px);font:inherit;font-size:13px;font-weight:500;line-height:18px;cursor:pointer;transition:background-color .15s ease,opacity .15s ease}.dsham_sidebarCardBtnCancel{color:var(--dsw-alias-label-primary)}.dsham_sidebarCardBtnCancel:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}.dsham_sidebarCardBtnDanger{color:var(--dsw-alias-state-error-primary,#ef7272)}.dsham_sidebarCardBtnDanger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger,#f25a5a26)}.dsham_sidebarCardBtn:disabled{opacity:.4;cursor:default}";
@@ -974,15 +1004,6 @@ export function startArchiveClient(require: HostRequire) {
 			};
 		}
 		//#endregion
-		/** GitHub 品牌标识未由宿主图标库提供，内联以保持离线可用和主题适配。 */
-		function GithubMark16() {
-			return (0, react_jsx_runtime.jsx)("svg", { viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": true, focusable: "false", children: (0, react_jsx_runtime.jsx)("path", { fill: "currentColor", d: "M8 0a8 8 0 0 0-2.53 15.59c.4.074.547-.173.547-.385 0-.19-.007-.693-.01-1.36-2.226.484-2.695-1.073-2.695-1.073-.364-.924-.89-1.17-.89-1.17-.726-.496.055-.486.055-.486.803.056 1.225.824 1.225.824.714 1.223 1.872.87 2.328.665.072-.517.28-.87.508-1.07-1.777-.202-3.645-.888-3.645-3.956 0-.874.31-1.588.823-2.148-.083-.202-.357-1.017.078-2.12 0 0 .672-.215 2.2.82A7.65 7.65 0 0 1 8 4.8c.68.003 1.365.092 2.004.27 1.527-1.035 2.197-.82 2.197-.82.437 1.103.162 1.918.08 2.12.513.56.822 1.274.822 2.148 0 3.076-1.872 3.752-3.654 3.95.288.248.544.735.544 1.482 0 1.07-.01 1.932-.01 2.195 0 .214.144.463.55.384A8.001 8.001 0 0 0 8 0Z" }) });
-		}
-		function FeedbackIcon() {
-			const primitives = _deepseek_ai_dsh_client_ui_primitives as Record<string, unknown>;
-			const IconComponent = (primitives.IconListPenOutlineMedium || primitives.IconListPenOutlineRegular || primitives.IconEditOutlineRegular) as React.ComponentType<{ size?: number }>;
-			return (0, react_jsx_runtime.jsx)(IconComponent, { size: 14 });
-		}
 		/**
 		* 归档管理设置页：集中处理筛选、多选、恢复、删除和原生会话导航。
 		*/
@@ -1014,6 +1035,7 @@ export function startArchiveClient(require: HostRequire) {
 			const [favoritesReady, setFavoritesReady] = (0, react.useState)(false);
 			const [favoriteBusy, setFavoriteBusy] = (0, react.useState)(false);
 			const favoriteLock = (0, react.useRef)(false);
+			const [filtersOpen, setFiltersOpen] = react.useState(false);
 			const [favoritesOnly, setFavoritesOnly] = (0, react.useState)(false);
 			const [searchScope, setSearchScope] = react.useState("content");
             const [dateFrom, setDateFrom] = react.useState("");
@@ -1254,6 +1276,10 @@ export function startArchiveClient(require: HostRequire) {
             const contentSearch = useArchiveSearch(searchIds, query, contentEnabled, searchSessionContent ?? searchArchivedContent, sessions.byId);
             const contentMatches = new Map(contentSearch.items.map(item => [item.sessionId, item]));
             const preview = useArchivePreview(previewArchivedSession, isArchived ? workspaceState.archivedSessionIds : []);
+			const canPreview = isArchived && typeof previewArchivedSession === "function";
+			const rowAction = t(canPreview ? "discovery.preview" : "archives.openSession");
+			const archiveAction = t(isArchived ? "archives.restore" : "archives.archiveSelected");
+			const openRow = (session: ClientSession) => canPreview ? preview.open(session, query) : viewConversation(session);
             const normalizedQuery = query.trim().toLocaleLowerCase();
             const filteredGroups = candidateGroups.map(group => ({ ...group, sessions: group.sessions.filter(session => !normalizedQuery || displayTitle(session, t).toLocaleLowerCase().includes(normalizedQuery) || contentMatches.has(session.id)) })).filter(group => group.sessions.length);
             const idleOptions = { days: Number(idleDays), now: Date.now(), favorites: favoriteSet, pending: uiFacts.pending };
@@ -1394,20 +1420,101 @@ export function startArchiveClient(require: HostRequire) {
 					setBusy(false);
 				}
 			};
+			const renderOrganizer = (placement: "feedback" | "tools") => organizeBatch && (0, react_jsx_runtime.jsx)(OrganizerPanel, {
+					placement,
+					t, archived: isArchived, busy: busy || favoriteBusy || unarchivingSessionIds.size > 0, ready: favoritesReady,
+					days: idleDays, onDays: setIdleDays, count: idleCandidates.length,
+					onPreview: () => { requestArchive(idleCandidates); setIdleRequest(true); },
+					progress: batchProgress, result: batchResult?.tab === archiveTab ? batchResult : null,
+					onRetry: () => { const retry = retryBatch.current; if (retry) { if (retry.kind === "delete") requestDelete({ kind: "batch", target: { scope: "sessions", sessionIds: retry.ids }, count: retry.ids.length }); else executeBatch(retry.kind, retry.ids, { idle: retry.idle, retry: true }); } },
+					undoCount: undoableArchiveCount,
+					onUndo: () => executeBatch("undo", lastArchive, { retry: true }), onReload: loadFavorites,
+					orphanCount: orphanInfo?.count ?? 0,
+					cacheCount: cacheRepair.diagnosis.count, cacheRepair,
+					onRebuildCaches: () => runCacheRebuild(), onRetryCaches: () => runCacheRebuild(true),
+					onReloadCaches: async () => {
+						try {
+							await refreshCacheLists?.();
+							await cacheController.current?.load();
+							if ((cacheController.current?.snapshot().diagnosis.count ?? 0) === 0) cacheController.current?.dismiss();
+						} catch (reason) { if (navigationActive.current) setError(errorMessage(reason)); }
+					},
+					onDismissCaches: () => cacheController.current?.dismiss(),
+					orphanSizeBytes: orphanInfo?.totalSizeBytes ?? 0,
+					orphanCleaning,
+					onCleanOrphans: cleanOrphans
+				});
 			const batchScope = deleteTarget?.kind === "batch" ? deleteTarget.target.scope : null;
 			const deleteDialogTitle = batchScope === "ungrouped" ? t("archives.deleteUngroupedTitle") : batchScope === "workspace" ? t("archives.deleteProjectTitle", { name: deleteTarget?.kind === "batch" ? deleteTarget.title : "" }) : batchScope === "sessions" ? t("archives.deleteSelectedTitle") : t("deleteSession.title");
 			const deleteDialogDescription = deleteTarget === null ? void 0 : batchScope === "ungrouped" ? t("archives.deleteUngroupedDesc", { n: deleteTarget.kind === "batch" ? deleteTarget.count : 0 }) : batchScope === "workspace" ? t("archives.deleteProjectDesc", { name: deleteTarget?.kind === "batch" ? deleteTarget.title : "", n: deleteTarget.kind === "batch" ? deleteTarget.count : 0 }) : batchScope === "sessions" ? t("archives.deleteSelectedDesc", { n: deleteTarget.kind === "batch" ? deleteTarget.count : 0 }) : t("deleteSession.desc", { name: displayTitle(deleteTarget.kind === "session" ? deleteTarget.session : {}, t) });
 			const deleteConfirmLabel = batchScope === "ungrouped" ? t("archives.deleteUngroupedConfirm") : batchScope === "workspace" ? t("archives.deleteProjectConfirm") : batchScope === "sessions" ? t("archives.deleteSelectedConfirm") : t("deleteSession.title");
+			const h = react.createElement;
+			const dateActive = Boolean(dateFrom || dateTo);
+			const activeFilterCount = [favoritesOnly, project !== "all", dateActive, searchScope !== "content", sortBy !== "updated"].filter(Boolean).length;
+			const resetFilters = () => {
+				setFavoritesOnly(false);
+				setProject("all");
+				setDateFrom("");
+				setDateTo("");
+				setSearchScope("content");
+				setSortBy("updated");
+			};
+			const filterField = (label: string, control: ReactNode) =>
+				h("div", { className: "dsham_filterField" }, h("span", { className: "dsham_fieldLabel", "aria-hidden": true }, label), control);
+			const searchToolbar = h("div", { className: "dsham_settingsToolbar" },
+				h("div", { className: "dsham_settingsSearch" },
+					h(_deepseek_ai_dsh_client_ui_primitives.Input, {
+						id: "dsham-search-input", className: "dsham_searchField", type: "search",
+						icon: h(_deepseek_ai_dsh_client_ui_primitives.IconSearchOutlineMedium, { size: 16 }),
+						autoComplete: "off", spellCheck: false, maxLength: 200, value: query,
+						onChange: (event: { target: { value: string } }) => setQuery(event.target.value),
+						placeholder: t(contentEnabled ? "discovery.searchPlaceholder" : isArchived ? "archives.searchPlaceholder" : "archives.searchUnarchived"),
+						"aria-label": t(contentEnabled ? "discovery.searchPlaceholder" : isArchived ? "archives.searchPlaceholder" : "archives.searchUnarchived")
+					}),
+					h(_deepseek_ai_dsh_client_ui_primitives.Button, {
+						variant: "outline", size: "sm", className: "dsham_filterToggle", "aria-expanded": filtersOpen,
+						onClick: () => setFiltersOpen(value => !value)
+					}, t("archives.filters"), activeFilterCount > 0 && h("span", { className: "dsham_filterCount" }, activeFilterCount),
+					h(filtersOpen ? _deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineMedium : _deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutlineMedium, { size: 12 }))),
+				h("div", { className: "dsham_filterPanel", hidden: !filtersOpen, role: "group", "aria-label": t("archives.filters") },
+					filtersOpen && h(react.Fragment, null,
+						filterField(t("archives.projectFilter"), h(ArchiveFilterSelect, {
+							id: "dsham-project-filter", "aria-label": t("archives.projectFilter"), value: project,
+							options: [{ value: "all", label: t("archives.allProjects") }, ...sortedGroups.map(group => ({ value: group.key, label: group.title }))],
+							onChange: setProject
+						})),
+						filterField(t("discovery.date"), h(DiscoveryFilters, {
+							t, from: dateFrom, to: dateTo, onFrom: setDateFrom, onTo: setDateTo, invalid: invalidDate,
+							onClear: () => { setDateFrom(""); setDateTo(""); }
+						})),
+						filterField(t("discovery.scope"), h(ArchiveFilterSelect, {
+							id: "dsham-search-scope", "aria-label": t("discovery.scope"), value: searchScope,
+							options: [{ value: "content", label: t("discovery.titleAndContent") }, { value: "title", label: t("discovery.titleOnly") }],
+							onChange: setSearchScope
+						})),
+						filterField(t("archives.sortLabel"), h(ArchiveFilterSelect, {
+							id: "dsham-sort-filter", "aria-label": t("archives.sortLabel"), value: sortBy, disabled: busy,
+							options: [...(isArchived ? [{ value: "archived", label: t("archives.sortArchived") }] : []),
+								{ value: "updated", label: t("archives.sortUpdated") }, { value: "created", label: t("archives.sortCreated") },
+								{ value: "alphabetical", label: t("archives.sortAlphabetical") }],
+							onChange: setSortBy
+						})),
+						h("div", { className: "dsham_filterActions" },
+							h("label", { className: "dsham_favoriteFilter" }, h("input", {
+								id: "dsham-favorite-filter", className: "dsham_checkbox", type: "checkbox",
+								checked: favoritesOnly, disabled: busy || favoriteBusy || !favoritesReady,
+								onChange: (event: { target: { checked: boolean } }) => setFavoritesOnly(event.target.checked)
+							}), t("organizer.favoritesOnly")),
+							activeFilterCount > 0 && h(_deepseek_ai_dsh_client_ui_primitives.Button, {
+								id: "dsham-reset-filters", variant: "ghost", size: "sm", onClick: resetFilters, disabled: busy
+							}, t("discovery.clear"))))));
 			return (0, react_jsx_runtime.jsxs)("section", {
 				className: "dsham_settings",
 				"aria-label": t("archives.title"),
-				children: [(0, react_jsx_runtime.jsx)("style", { children: ARCHIVE_TABS_CSS + ARCHIVE_SETTINGS_CSS + ARCHIVE_SETTINGS_BATCH_CSS + ARCHIVE_SETTINGS_EXTERNAL_LINK_CSS + ARCHIVE_SETTINGS_SELECTION_CSS }), (0, react_jsx_runtime.jsxs)("div", {
+				children: [(0, react_jsx_runtime.jsx)("style", { children: ARCHIVE_TABS_CSS + ARCHIVE_SETTINGS_CSS + ARCHIVE_SETTINGS_BATCH_CSS + ARCHIVE_SETTINGS_SELECTION_CSS }), (0, react_jsx_runtime.jsxs)("div", {
 					// 设置页使用独立布局容器，避免被 Codex UI 的会话 header 页签适配器识别。
 					className: "dsham_settingsHeader",
-					children: [(0, react_jsx_runtime.jsxs)("div", {
-					className: "dsham_settingsHeaderCard",
-					children: [(0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsTitleRow", children: [(0, react_jsx_runtime.jsx)("h2", { children: t("archives.title") }), (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsLinks", children: [(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", "aria-label": t("archives.viewProject"), icon: (0, react_jsx_runtime.jsx)(GithubMark16, {}), onClick: () => window.open("https://github.com/MichengAI/dsh-archive-manager", "_blank", "noreferrer"), children: t("archives.viewProject") }), (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", "aria-label": t("archives.feedback"), icon: (0, react_jsx_runtime.jsx)(FeedbackIcon, {}), onClick: () => window.open("https://github.com/MichengAI/dsh-archive-manager/issues", "_blank", "noreferrer"), children: t("archives.feedback") })] })] }), (0, react_jsx_runtime.jsx)("p", { className: "dsham_settingsIntro", children: t("archives.description") })]
-					}), react.createElement("div", tabsShell(busy || unarchivingSessionIds.size > 0, (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.SegmentedTabs, {
+					children: [(0, react_jsx_runtime.jsx)("h2", { children: t("archives.title") }), react.createElement("div", tabsShell(busy || unarchivingSessionIds.size > 0, (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.SegmentedTabs, {
 						className: "dsham_archiveTabs", label: t("archives.title"), value: archiveTab === "unarchived" ? "unarchived" : "archived", onChange: (value: string) => switchTab(value === "unarchived" ? "unarchived" : "archived"),
 					items: [
 						{
@@ -1436,98 +1543,7 @@ export function startArchiveClient(require: HostRequire) {
 						}
 					]
 					})))]
-				}), (0, react_jsx_runtime.jsxs)("div", { id: "dsham-archive-panel", role: "region", "aria-label": t(archiveTab === "unarchived" ? "archives.tab.unarchived" : "archives.tab.archived"), children: [(0, react_jsx_runtime.jsx)("div", {
-					className: "dsham_settingsToolbar",
-					children: (0, react_jsx_runtime.jsxs)("div", {
-						className: "dsham_settingsSearch",
-						children: [
-							(0, react_jsx_runtime.jsx)(ArchiveProjectSelect, {
-								id: "dsham-favorite-filter",
-								className: "dsham_srOnly",
-								tabIndex: -1,
-								"aria-hidden": true,
-								value: favoritesOnly ? "favorites" : "all",
-								options: [{ value: "all", label: t("organizer.allSessions") }, { value: "favorites", label: t("organizer.favoritesOnly") }],
-								onChange: (value) => typeof setFavoritesOnly === "function" && setFavoritesOnly(value === "favorites"),
-								"aria-label": t("organizer.favoriteFilter")
-							}),
-							(0, react_jsx_runtime.jsx)(ArchiveProjectSelect, {
-								id: "dsham-search-scope",
-								className: "dsham_srOnly",
-								tabIndex: -1,
-								"aria-hidden": true,
-								value: searchScope,
-								options: [{ value: "title", label: t("discovery.titleOnly") }, { value: "content", label: t("discovery.titleAndContent") }],
-								onChange: (value) => typeof setSearchScope === "function" && setSearchScope(value),
-								"aria-label": t("discovery.scope")
-							}),
-							(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
-								id: "dsham-search-input",
-								className: "dsham_searchField",
-								type: "search",
-								icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconSearchOutlineMedium, { size: 16, "aria-hidden": true }),
-								autoComplete: "off",
-								spellCheck: false,
-								maxLength: 200,
-								value: query,
-								onChange: (event: { target: { value: string } }) => setQuery(event.target.value),
-								placeholder: t(contentEnabled ? "discovery.searchPlaceholder" : isArchived ? "archives.searchPlaceholder" : "archives.searchUnarchived"),
-								"aria-label": t(contentEnabled ? "discovery.searchPlaceholder" : isArchived ? "archives.searchPlaceholder" : "archives.searchUnarchived")
-							}),
-							(0, react_jsx_runtime.jsx)(ArchiveViewSortMenu, {
-								id: "dsham-sort-filter",
-								t,
-								disabled: busy,
-								favoritesOnly,
-								setFavoritesOnly,
-								favoriteBusy: busy || favoriteBusy || !favoritesReady,
-								sortBy: (!isArchived && sortBy === "archived") ? "updated" : sortBy,
-								setSortBy,
-								options: [...(isArchived ? [{ value: "archived", label: t("archives.sortArchived") }] : []), { value: "updated", label: t("archives.sortUpdated") }, { value: "created", label: t("archives.sortCreated") }, { value: "alphabetical", label: t("archives.sortAlphabetical") }]
-							}),
-							(0, react_jsx_runtime.jsx)(ArchiveProjectSelect, {
-								id: "dsham-project-filter",
-								className: "dsham_projectFilter",
-								value: project,
-								title: project === "all" ? t("archives.allProjects") : (sortedGroups.find((g) => g.key === project)?.title ?? project),
-								options: [{ value: "all", label: t("archives.allProjects") || "所有项目", title: t("archives.allProjects") }, ...sortedGroups.map((group) => ({ value: group.key, label: group.title, title: group.title }))],
-								onChange: setProject,
-								"aria-label": t("archives.projectFilter")
-							}),
-							react.createElement(DiscoveryFilters, {
-								t,
-								from: dateFrom,
-								to: dateTo,
-								onFrom: setDateFrom,
-								onTo: setDateTo,
-								invalid: invalidDate,
-								onClear: () => { setDateFrom(""); setDateTo(""); }
-							})
-						]
-					})
-				}), react.createElement("style", null, discoveryCss), react.createElement(SearchStatus, { state: contentSearch, t }), organizeBatch && (0, react_jsx_runtime.jsx)(OrganizerPanel, {
-					t, archived: isArchived, busy: busy || favoriteBusy || unarchivingSessionIds.size > 0, ready: favoritesReady,
-					days: idleDays, onDays: setIdleDays, count: idleCandidates.length,
-					onPreview: () => { requestArchive(idleCandidates); setIdleRequest(true); },
-					progress: batchProgress, result: batchResult?.tab === archiveTab ? batchResult : null,
-					onRetry: () => { const retry = retryBatch.current; if (retry) { if (retry.kind === "delete") requestDelete({ kind: "batch", target: { scope: "sessions", sessionIds: retry.ids }, count: retry.ids.length }); else executeBatch(retry.kind, retry.ids, { idle: retry.idle, retry: true }); } },
-					undoCount: undoableArchiveCount,
-					onUndo: () => executeBatch("undo", lastArchive, { retry: true }), onReload: loadFavorites,
-					orphanCount: orphanInfo?.count ?? 0,
-					cacheCount: cacheRepair.diagnosis.count, cacheRepair,
-					onRebuildCaches: () => runCacheRebuild(), onRetryCaches: () => runCacheRebuild(true),
-					onReloadCaches: async () => {
-						try {
-							await refreshCacheLists?.();
-							await cacheController.current?.load();
-							if ((cacheController.current?.snapshot().diagnosis.count ?? 0) === 0) cacheController.current?.dismiss();
-						} catch (reason) { if (navigationActive.current) setError(errorMessage(reason)); }
-					},
-					onDismissCaches: () => cacheController.current?.dismiss(),
-					orphanSizeBytes: orphanInfo?.totalSizeBytes ?? 0,
-					orphanCleaning,
-					onCleanOrphans: cleanOrphans
-				}), groups.length > 0 && (0, react_jsx_runtime.jsx)(ArchiveSelectionToolbar, {
+				}), (0, react_jsx_runtime.jsxs)("div", { id: "dsham-archive-panel", role: "region", "aria-label": t(archiveTab === "unarchived" ? "archives.tab.unarchived" : "archives.tab.archived"), children: [searchToolbar, react.createElement("style", null, discoveryCss), react.createElement(SearchStatus, { state: contentSearch, t }), archiveTarget === null && error !== null && (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsError", role: "alert", children: error }), notice !== null && (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsStatus", role: "status", children: notice }), renderOrganizer("feedback"), (visibleSessionIds.length > 0 || selectedSessionIds.length > 0) && (0, react_jsx_runtime.jsx)(ArchiveSelectionToolbar, {
 					selectedCount: selectedSessionIds.length,
 					hiddenCount: selectedSessionIds.length - selectedVisibleCount,
 					allVisibleSelected, selectedVisibleCount, visibleCount: visibleSessionIds.length, busy, t,
@@ -1552,31 +1568,35 @@ export function startArchiveClient(require: HostRequire) {
                   className: "dsham_settingsRow",
                   "data-selected": selectedSessionIdSet.has(session.id),
                   children: [
-                    (0, react_jsx_runtime.jsx)(ArchiveSelectionCheckbox, { checked: selectedSessionIdSet.has(session.id), disabled: busy, label: t("archives.selectSession", { name: displayTitle(session, t) }), onChange: (event) => toggleSessionSelection(session.id, event.target.checked) }),
+                    (0, react_jsx_runtime.jsx)("label", { className: "dsham_rowCheck", children: (0, react_jsx_runtime.jsx)(ArchiveSelectionCheckbox, { checked: selectedSessionIdSet.has(session.id), disabled: busy, label: t("archives.selectSession", { name: displayTitle(session, t) }), onChange: (event) => toggleSessionSelection(session.id, event.target.checked) }) }),
                     (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsContent", children: [
-                      (0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsham_settingsTitleLink", title: displayTitle(session, t), "aria-label": t("archives.openSession") + t("common.separator") + displayTitle(session, t), disabled: busy || unarchivingSessionIds.has(session.id), onClick: () => viewConversation(session), children: displayTitle(session, t) }),
-                      (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsMeta", children: [archiveTimeLabel(session.updatedAt, t)] }), contentMatches.has(session.id) && react.createElement("button", { type: "button", className: "dsham_settingsSnippet", disabled: busy, title: t(isArchived ? "discovery.preview" : "archives.openSession"), onClick: () => isArchived ? preview.open(session, query) : viewConversation(session) }, react.createElement(HighlightedText, { text: contentMatches.get(session.id)?.snippet ?? "", query }))
+                      (0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsham_settingsTitleLink", title: displayTitle(session, t), "aria-label": rowAction + t("common.separator") + displayTitle(session, t), disabled: busy || unarchivingSessionIds.has(session.id), onClick: () => openRow(session), children: react.createElement(HighlightedText, { text: displayTitle(session, t), query }) }),
+                      (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsMeta", children: [archiveTimeLabel(session.updatedAt, t)] }), contentMatches.has(session.id) && react.createElement("button", { type: "button", className: "dsham_settingsSnippet", disabled: busy, title: rowAction, onClick: () => openRow(session) }, react.createElement(HighlightedText, { text: contentMatches.get(session.id)?.snippet ?? "", query }))
                     ] }),
                     (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsActions", children: [
                       typeof setSessionFavorite === "function" && settingsButton({ variant: "outline", className: "dsham_iconAction" + (favoriteSet.has(session.id) ? " dsham_favoriteOn" : ""), title: t(favoriteSet.has(session.id) ? "organizer.unfavorite" : "organizer.favorite"), "aria-pressed": favoriteSet.has(session.id), "aria-label": t(favoriteSet.has(session.id) ? "organizer.unfavorite" : "organizer.favorite") + t("common.separator") + displayTitle(session, t), disabled: busy || favoriteBusy || !favoritesReady, onClick: () => toggleFavorite(session.id), children: (0, react_jsx_runtime.jsx)("svg", { viewBox: "0 0 16 16", width: 16, height: 16, fill: favoriteSet.has(session.id) ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinejoin: "round", "aria-hidden": true, style: { display: "block" }, children: (0, react_jsx_runtime.jsx)("path", { d: STAR_PATH }) }) }),
-                      settingsButton({ variant: "outline", className: "dsham_iconAction", title: t(isArchived ? "archives.restore" : "archives.archiveSelected"), "aria-label": t(isArchived ? "archives.restore" : "archives.archiveSelected"), disabled: busy || unarchivingSessionIds.has(session.id), onClick: () => isArchived ? onUnarchive(session.id) : performArchive([session.id]), icon: (0, react_jsx_runtime.jsx)(isArchived ? _deepseek_ai_dsh_client_ui_primitives.IconRefreshOutlineMedium : _deepseek_ai_dsh_client_ui_primitives.IconArchiveOutlineMedium, { size: 16 }) }),
+                      settingsButton({
+                        variant: "outline", className: "dsham_rowAction",
+                        title: archiveAction, "aria-label": archiveAction, children: archiveAction,
+                        disabled: busy || unarchivingSessionIds.has(session.id),
+                        onClick: () => isArchived ? onUnarchive(session.id) : performArchive([session.id])
+                      }),
                       isArchived && (0, react_jsx_runtime.jsx)(ArchivedSessionMenu, { busy: busy || unarchivingSessionIds.has(session.id), t, title: displayTitle(session, t), onCopyId: () => copyId(session), onPreview: typeof previewArchivedSession === "function" ? () => preview.open(session, query) : undefined, onRestoreOpen: () => viewConversation(session, true), onDelete: () => requestDelete({ kind: "session", session }) })
                     ] })
                   ]
                 }, session.id))
 						})]
 					}, group.key);
-				}), react.createElement(SettingsModal, {
+				}), renderOrganizer("tools"), react.createElement(SettingsModal, {
                     width: 900,
                     className: "dsham_modalWide",
-                    portalToBody: true,
                     t,
                     open: preview.target !== null,
                     onClose: preview.close,
                     title: preview.target ? displayTitle(preview.target.session, t) : t("discovery.preview"),
                     footer: modalFooterButton({ variant: "primary", disabled: busy, onClick: () => { if (preview.target) { const session = preview.target.session; preview.close(); return viewConversation(session); } }, children: t("discovery.openFull") }),
                     children: react.createElement(PreviewContent, { preview, t, MarkdownText: _deepseek_ai_dsh_client_ui_primitives.MarkdownText })
-                }), archiveTarget === null && error !== null && (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsError", role: "alert", children: error }), notice !== null && (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsStatus", role: "status", children: notice }), (0, react_jsx_runtime.jsx)(SettingsModal, {
+                }), (0, react_jsx_runtime.jsx)(SettingsModal, {
 					t,
 					open: archiveTarget !== null,
 					onClose: closeArchive,
@@ -2021,28 +2041,28 @@ export function startArchiveClient(require: HostRequire) {
 		}
 		const ARCHIVE_SETTINGS_CSS = [
 			".dsham_settings{container-type:inline-size;min-width:0;box-sizing:border-box;width:100%;padding:0 0 32px;color:var(--dsw-alias-label-primary)}",
-			".dsham_settingsHeader{display:flex;flex-direction:column;align-items:stretch;gap:16px;margin-bottom:16px}",
-			".dsham_settings h2{margin:0;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.4px;white-space:nowrap}",
-			".dsham_settingsIntro{margin:12px 0 0;max-width:42em;color:var(--dsw-alias-label-tertiary);font-size:14px;line-height:22px}",
-			".dsham_settingsToolbar{display:flex;align-items:center;gap:8px;margin-bottom:16px;width:100%;min-width:0}",
-			".dsham_settingsSearch{display:flex;align-items:center;gap:8px;min-width:0;width:100%;flex-wrap:nowrap}",
-			"@container(max-width:520px){.dsham_settingsSearch{flex-wrap:wrap}}",
-			".dsham_settingsSearch .dsham_searchField{flex:1 1 0;min-width:120px;width:auto;box-sizing:border-box}",
-			".dsham_viewSortContainer{flex:0 0 auto;position:relative;box-sizing:border-box}",
-			".dsham_viewSortBtn{height:32px!important;padding:0 8px!important;font-size:13px!important;box-sizing:border-box}",
-			".dsham_viewSortBtn.has-filter{border-color:var(--dsw-alias-state-business-primary)!important;color:var(--dsw-alias-state-business-primary)!important}",
-			".dsham_settingsFilter{display:inline-flex;position:relative}",
-			".dsham_settingsSearch .dsham_projectFilter{flex:0 0 auto;max-width:120px;min-width:0;box-sizing:border-box}",
-			".dsham_settingsSearch .dsham_projectFilter > span{display:inline-block;max-width:100%;box-sizing:border-box}",
-			".dsham_settingsSearch .dsham_projectFilter .dsham_menuSelectBtn{display:inline-flex!important;width:100%;max-width:120px;padding:0 8px;box-sizing:border-box;overflow:hidden}",
-			".dsham_settingsSearch .dsham_projectFilter .dsham_selectLabel{flex:1 1 auto;min-width:0;max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}",
-			".dsham_settingsSearch .dsham_dateFilter{flex:0 0 125px;width:125px;min-width:125px;position:relative;box-sizing:border-box}",
-			".dsham_dateRange{width:100%;box-sizing:border-box}",
-			".dsham_dateTrigger{height:32px!important;padding:0 8px!important;gap:5px!important;border:0.5px solid var(--dsw-alias-border-l2)!important;border-radius:var(--dsw-radius-sm,8px)!important;background:var(--dsw-alias-bg-layer-1)!important;box-sizing:border-box}",
-			".dsham_dateTrigger .dsham_dateText{font-size:12px!important;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-			".dsham_srOnly{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;opacity:0;pointer-events:none}",
-			".dsham_menuSelectBtn{display:inline-flex!important;align-items:center;justify-content:space-between;gap:6px;width:auto!important;max-width:100%;min-width:0!important;height:32px!important;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-sizing:border-box;font:inherit;font-size:13px;cursor:pointer}",
-			".dsham_selectLabel{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:normal;text-align:left}",
+			".dsham_settingsHeader{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;margin:0 0 14px}",
+			".dsham_settingsHeader h2{margin:0;min-width:0;color:var(--dsw-alias-label-primary);font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.35px;overflow-wrap:anywhere}",
+			".dsham_settingsHeader > div{flex:0 1 260px;min-width:0}",
+			".dsham_settingsToolbar{display:grid;gap:10px;margin-bottom:12px;min-width:0}",
+			".dsham_settingsSearch{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-width:0}",
+			".dsham_settingsSearch .dsham_searchField{min-width:0;width:100%;box-sizing:border-box}",
+			".dsham_settingsSearch .dsham_searchField input::placeholder{color:var(--dsw-alias-label-secondary);opacity:1}",
+			".dsham_settingsSearch .dsham_filterToggle{box-sizing:border-box;min-height:32px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}",
+			".dsham_filterCount{min-width:1.5em;padding:0 4px;border-radius:6px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);font-size:11px;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}",
+			".dsham_filterPanel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;padding:12px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,10px)}",
+			".dsham_filterPanel[hidden]{display:none}",
+			".dsham_filterField{display:grid;gap:4px;align-content:start;min-width:0}",
+			".dsham_fieldLabel{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:16px}",
+			".dsham_filterActions{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;min-height:26px}",
+			".dsham_favoriteFilter{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;line-height:20px}",
+			".dsham_settingsFilter{display:inline-flex;position:relative;width:100%;min-width:0}",
+			".dsham_filterField .dsham_settingsFilter > span{width:100%;min-width:0}",
+			".dsham_filterField .dsham_menuSelectBtn{display:inline-flex;align-items:center;justify-content:space-between;gap:6px;width:100%;min-width:0;height:32px;padding:0 10px;box-sizing:border-box}",
+			".dsham_filterField .dsham_selectLabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;text-align:left}",
+			".dsham_filterField .dsham_datePopover{right:0;left:auto}",
+			"@container(max-width:460px){.dsham_settingsHeader{flex-direction:column;align-items:stretch;gap:10px}.dsham_settingsHeader > div{flex:auto}}",
+			"@container(max-width:360px){.dsham_filterPanel{grid-template-columns:minmax(0,1fr)}.dsham_filterField .dsham_datePopover{flex-direction:column;width:100%;min-width:0}.dsham_filterField .dsham_datePresets{width:100%;flex-direction:row;flex-wrap:wrap;border:0;padding:0}.dsham_filterField .dsham_dateCalendar{width:100%}}",
 			".dsham_settingsGroup{margin:0 0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-button-elevated-fill));overflow:hidden;transition:border-color 150ms ease}",
 			".dsham_settingsGroupHeading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px;padding:0 10px;margin:0;user-select:none}",
 			".dsham_settingsGroupTitle{display:flex;align-items:center;gap:8px;min-width:0;margin:0;color:var(--dsw-alias-label-primary);font-size:13px;font-weight:600}",
@@ -2050,20 +2070,22 @@ export function startArchiveClient(require: HostRequire) {
 			".dsham_settingsCount{flex:none;color:var(--dsw-alias-label-tertiary);font-size:12px}",
 			".dsham_settingsList{display:grid;overflow:hidden;border:0;border-top:1px solid var(--dsw-alias-border-l2);border-radius:0;background:transparent}",
 			".dsham_settingsList[hidden]{display:none!important;border:0!important}",
-			".dsham_settingsRow{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:40px;padding:4px 10px;border-bottom:1px solid var(--dsw-alias-border-l2)}",
+			".dsham_settingsRow{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:46px;padding:4px 10px;border-bottom:1px solid var(--dsw-alias-border-l2)}",
 			".dsham_settingsRow:last-child{border-bottom:0}",
+			".dsham_rowCheck{display:grid;place-items:center;align-self:stretch;cursor:pointer}",
+			".dsham_rowAction{min-height:30px;padding-inline:9px;white-space:nowrap}",
+			"@media(pointer:coarse){.dsham_rowAction{min-height:40px}}",
 			".dsham_settingsContent{min-width:0;flex:1}",
-			".dsham_settingsMeta{margin-top:1px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:13px}",
+			".dsham_settingsMeta{margin-top:2px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:16px}",
 			".dsham_settingsActions{display:flex;align-items:center;gap:4px;flex:none}",
 			".dsham_settingsEmpty{padding:28px 8px;color:var(--dsw-alias-label-secondary);text-align:center}",
 			".dsham_settingsError{margin-top:10px;color:var(--dsw-alias-state-error-primary);font-size:12px;white-space:pre-line}",
 			"@container(max-width:520px){.dsham_settingsHeader{margin-bottom:16px}.dsham_settingsGroup{margin-bottom:10px}.dsham_settingsRow{padding:4px 8px}.dsham_settingsActions{gap:2px}}"
 		].join("");
-		const ARCHIVE_SETTINGS_BATCH_CSS = ".dsham_settingsTitleLink{display:block;max-width:100%;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;font-weight:600;line-height:16px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}.dsham_settingsTitleLink:hover:not(:disabled){text-decoration:underline;text-underline-offset:3px}.dsham_settingsTitleLink:disabled{cursor:default;opacity:.6}.dsham_groupToggle{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:4px 0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}.dsham_groupToggle span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dsham_settingsRow:hover{background:var(--dsw-alias-interactive-bg-hover)}.dsham_settingsRow[data-selected=true]{background:var(--dsw-alias-interactive-bg-hover)}.dsham_settingsTitleLink:focus-visible,.dsham_groupToggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:2px}@container(max-width:400px){.dsham_settingsRow{gap:6px;padding:4px 6px}.dsham_settingsActions{gap:0}.dsham_settingsMeta{font-size:10px}}.dsham_settingsGroupMeta{display:flex;align-items:center;gap:8px;flex:none;flex-wrap:wrap}.dsham_settingsStatus{margin-top:10px;color:var(--dsw-alias-label-secondary);font-size:12px}.dsham_checkbox{flex:none;box-sizing:border-box;width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}.dsham_checkbox:focus-visible{outline:var(--dsw-focus-ring-width,1px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}.dsham_checkbox:disabled{opacity:.5;cursor:default}button.dsham_favoriteOn{color:#e8b931}button.dsham_favoriteOn:not(:disabled):hover{color:#e8b931!important;border-color:#e8b931!important}";
-		const ARCHIVE_SETTINGS_EXTERNAL_LINK_CSS = ".dsham_settingsHeaderCard{box-sizing:border-box;display:flex;flex-direction:column;gap:12px;padding:18px 20px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg,16px);margin-bottom:16px}.dsham_settingsTitleRow{display:flex;align-items:center;gap:8px 12px;min-width:0;flex-wrap:wrap}.dsham_settingsLinks{display:flex;align-items:center;gap:8px;flex-wrap:wrap}@media(max-width:720px){.dsham_settingsTitleRow{flex-wrap:wrap}}";
+		const ARCHIVE_SETTINGS_BATCH_CSS = ".dsham_settingsTitleLink{display:block;max-width:100%;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;font-weight:600;line-height:20px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}.dsham_settingsTitleLink:hover:not(:disabled){text-decoration:underline;text-underline-offset:3px}.dsham_settingsTitleLink:disabled{cursor:default;opacity:.6}.dsham_groupToggle{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:4px 0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}.dsham_groupToggle span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dsham_settingsRow:hover{background:var(--dsw-alias-interactive-bg-hover)}.dsham_settingsRow[data-selected=true]{background:var(--dsw-alias-interactive-bg-hover)}.dsham_settingsTitleLink:focus-visible,.dsham_groupToggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:2px}@container(max-width:400px){.dsham_settingsRow{gap:6px;padding:4px 6px}.dsham_settingsActions{gap:1px}}.dsham_settingsGroupMeta{display:flex;align-items:center;gap:8px;flex:none;flex-wrap:wrap}.dsham_settingsStatus{margin-top:10px;color:var(--dsw-alias-label-secondary);font-size:12px}.dsham_checkbox{flex:none;box-sizing:border-box;width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}.dsham_checkbox:focus-visible{outline:var(--dsw-focus-ring-width,1px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}.dsham_checkbox:disabled{opacity:.5;cursor:default}button.dsham_favoriteOn{color:#e8b931}button.dsham_favoriteOn:not(:disabled):hover{color:#e8b931!important;border-color:#e8b931!important}";
 		const ARCHIVE_SETTINGS_SELECTION_CSS = ".dsham_settingsSelection{margin:-8px 0 16px;padding:4px 0 12px;border-bottom:1px solid var(--dsw-alias-border-l2)}.dsham_settingsSelectionMain{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;min-height:36px}.dsham_settingsSelectionSummary{display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-width:0;max-width:100%}.dsham_settingsSelectionToggle{display:inline-flex;flex:none;white-space:nowrap;align-items:center;gap:12px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;cursor:pointer}.dsham_settingsSelectionActions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;max-width:100%;margin-left:auto}.dsham_settingsSelectionScope{margin:8px 0 0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:20px;overflow-wrap:anywhere}";
 		/** 设置页筛选使用宿主官方原语 Menu 规范封装，彻底摆脱 Ant Design 下拉的虚拟列表和样式限制。 */
-		function ArchiveProjectSelect({ id, className, value, options, onChange, disabled = false, "aria-label": ariaLabel, title, tabIndex, "aria-hidden": ariaHidden }: { id?: string; className?: string; value: string; options: {value: string; label: string; title?: string}[]; onChange(value: string): void; disabled?: boolean; "aria-label": string; title?: string; tabIndex?: number; "aria-hidden"?: boolean }) {
+		function ArchiveFilterSelect({ id, value, options, onChange, disabled = false, "aria-label": ariaLabel }: { id: string; value: string; options: { value: string; label: string }[]; onChange(value: string): void; disabled?: boolean; "aria-label": string }) {
 			const [open, setOpen] = react.useState(false);
 
 			const items = react.useMemo(() => {
@@ -2078,9 +2100,7 @@ export function startArchiveClient(require: HostRequire) {
 
 			return (0, react_jsx_runtime.jsx)("div", {
 				id,
-				tabIndex,
-				"aria-hidden": ariaHidden,
-				className: className === undefined ? "dsham_settingsFilter" : `dsham_settingsFilter ${className}`,
+				className: "dsham_settingsFilter",
 				children: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Menu, {
 					open,
 					onClose: () => setOpen(false),
@@ -2096,13 +2116,11 @@ export function startArchiveClient(require: HostRequire) {
 					anchor: (0, react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 						variant: "outline",
 						size: "sm",
-						role: "combobox",
-						"aria-label": ariaLabel,
+						"aria-haspopup": "menu",
+						"aria-label": `${ariaLabel} · ${currentText}`,
 						"aria-expanded": open,
 						disabled,
-						tabIndex,
-						"aria-hidden": ariaHidden,
-						title: title ?? current?.title ?? current?.label ?? ariaLabel,
+						title: currentText,
 						className: "dsham_menuSelectBtn" + (open ? " is-open" : ""),
 						onClick: () => {
 							if (!disabled) setOpen((prev) => !prev);
@@ -2125,148 +2143,6 @@ export function startArchiveClient(require: HostRequire) {
 					}),
 					items: items as unknown as { id: string; label: ReactNode }[]
 				})
-			});
-		}
-		/** Codex 风格的视图与排序复合菜单：两段式分组（筛选会话 + 排序方式），并在内部透传隐形代理节点保障单测兼容。 */
-		function ArchiveViewSortMenu({
-			id,
-			t,
-			disabled = false,
-			favoritesOnly,
-			setFavoritesOnly,
-			favoriteBusy = false,
-			sortBy,
-			setSortBy,
-			options
-		}: {
-			id?: string;
-			t: Translate;
-			disabled?: boolean;
-			favoritesOnly: boolean;
-			setFavoritesOnly?(val: boolean): void;
-			favoriteBusy?: boolean;
-			sortBy: string;
-			setSortBy(val: string): void;
-			options: { value: string; label: string }[];
-		}) {
-			const [open, setOpen] = react.useState(false);
-
-			type ViewSortMenuEntry =
-				| { id: string; label: ReactNode; disabled?: boolean; danger?: boolean }
-				| { type: "separator"; id: string }
-				| { type: "label"; id: string; text: string };
-
-			const items = react.useMemo(() => {
-				const result: ViewSortMenuEntry[] = [];
-				if (typeof setFavoritesOnly === "function") {
-					result.push({
-						type: "label",
-						id: "lbl_view_filter",
-						text: t("organizer.favoriteFilter") || "筛选会话"
-					});
-					result.push({
-						id: "filter:all",
-						label: t("organizer.allSessions") || "全部会话"
-					});
-					result.push({
-						id: "filter:favorites",
-						label: t("organizer.favoritesOnly") || "只看收藏"
-					});
-					result.push({
-						type: "separator",
-						id: "sep_view_filter"
-					});
-				}
-				result.push({
-					type: "label",
-					id: "lbl_view_sort",
-					text: t("archives.sortLabel") || "排序方式"
-				});
-				for (const opt of options) {
-					result.push({
-						id: `sort:${opt.value}`,
-						label: opt.label
-					});
-				}
-				return result;
-			}, [t, setFavoritesOnly, options]);
-
-			const onSelect = (id: string) => {
-				if (id.startsWith("filter:")) {
-					if (typeof setFavoritesOnly === "function" && !favoriteBusy) {
-						setFavoritesOnly(id === "filter:favorites");
-					}
-				} else if (id.startsWith("sort:")) {
-					setSortBy(id.slice(5));
-				}
-				setOpen(false);
-			};
-
-			const currentSort = options.find((o: { value: string; label: string }) => o.value === sortBy);
-			const buttonLabel = favoritesOnly
-				? (t("organizer.favoritesOnly") || "只看收藏")
-				: (t("organizer.allChats") || "全部聊天");
-			const buttonTitle = `${buttonLabel} · ${currentSort?.label ?? sortBy}`;
-
-			return (0, react_jsx_runtime.jsxs)("div", {
-				id,
-				className: "dsham_viewSortContainer",
-				children: [
-					(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Menu, {
-						open,
-						onClose: () => setOpen(false),
-						onSelect,
-						selectedIds: [favoritesOnly ? "filter:favorites" : "filter:all", `sort:${sortBy}`],
-						align: "end",
-						portal: true,
-						dense: true,
-						listClassName: "dsham_viewSortDropdown",
-						anchor: (0, react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-							variant: "outline",
-							size: "sm",
-							role: "combobox",
-							"aria-label": t("archives.viewOptions") || "视图选项",
-							"aria-expanded": open,
-							disabled,
-							title: buttonTitle,
-							className: "dsham_menuSelectBtn dsham_viewSortBtn" + (open ? " is-open" : "") + (favoritesOnly ? " has-filter" : ""),
-							onClick: () => { if (!disabled) setOpen(prev => !prev); },
-							children: [
-								(0, react_jsx_runtime.jsxs)("svg", {
-									viewBox: "0 0 16 16",
-									width: 13,
-									height: 13,
-									fill: "none",
-									stroke: "currentColor",
-									strokeWidth: 1.3,
-									strokeLinecap: "round",
-									strokeLinejoin: "round",
-									style: { flex: "none", marginRight: 4 },
-									children: [
-										(0, react_jsx_runtime.jsx)("line", { x1: 2.5, y1: 4.5, x2: 13.5, y2: 4.5 }),
-										(0, react_jsx_runtime.jsx)("circle", { cx: 5, cy: 4.5, r: 1.5, fill: "var(--dsw-alias-bg-layer-1)" }),
-										(0, react_jsx_runtime.jsx)("line", { x1: 2.5, y1: 11.5, x2: 13.5, y2: 11.5 }),
-										(0, react_jsx_runtime.jsx)("circle", { cx: 11, cy: 11.5, r: 1.5, fill: "var(--dsw-alias-bg-layer-1)" })
-									]
-								}),
-								(0, react_jsx_runtime.jsx)("span", { className: "dsham_selectLabel", children: buttonLabel }),
-								(0, react_jsx_runtime.jsx)("svg", {
-									viewBox: "0 0 16 16",
-									width: 11,
-									height: 11,
-									fill: "none",
-									stroke: "currentColor",
-									strokeWidth: 1.8,
-									strokeLinecap: "round",
-									strokeLinejoin: "round",
-									style: { marginLeft: 3, transition: "transform 150ms ease", transform: open ? "rotate(180deg)" : "none", flex: "none" },
-									children: (0, react_jsx_runtime.jsx)("path", { d: "m4 6 4 4 4-4" })
-								})
-							]
-						}),
-						items: items as unknown as { id: string; label: ReactNode }[]
-					})
-				]
 			});
 		}
 		/** 选择摘要与动作分组显示；跨筛选范围单独提示，避免被紧凑布局隐藏。 */
@@ -2547,6 +2423,7 @@ export function startArchiveClient(require: HostRequire) {
 			"archives.empty": "暂无已归档会话",
 			"archives.emptyFiltered": "没有符合筛选条件的聊天",
 			"archives.searchPlaceholder": "搜索已归档聊天",
+			"archives.filters": "筛选",
 			"archives.sortLabel": "排序方式",
 			"archives.viewOptions": "视图选项",
 			"archives.sortArchived": "最近归档",
@@ -2666,6 +2543,7 @@ export function startArchiveClient(require: HostRequire) {
 			"archives.empty": "No archived sessions.",
 			"archives.emptyFiltered": "No chats match your filters.",
 			"archives.searchPlaceholder": "Search archived chats",
+			"archives.filters": "Filters",
 			"archives.sortLabel": "Sort order",
 			"archives.viewOptions": "View options",
 			"archives.sortArchived": "Recently archived",
@@ -2784,6 +2662,7 @@ export function startArchiveClient(require: HostRequire) {
 			"archives.empty": "Нет заархивированных сессий.",
 			"archives.emptyFiltered": "Ни один чат не соответствует вашим фильтрам.",
 			"archives.searchPlaceholder": "Поиск по заархивированным чатам",
+			"archives.filters": "Фильтры",
 			"archives.sortLabel": "Сортировка",
 			"archives.viewOptions": "Параметры вида",
 			"archives.sortArchived": "Недавно архивированные",
@@ -2900,6 +2779,7 @@ export function startArchiveClient(require: HostRequire) {
 			"archives.empty": "アーカイブ済みセッションはありません",
 			"archives.emptyFiltered": "フィルター条件に一致するチャットはありません",
 			"archives.searchPlaceholder": "アーカイブ済みチャットを検索",
+			"archives.filters": "絞り込み",
 			"archives.sortLabel": "並び替え",
 			"archives.viewOptions": "表示オプション",
 			"archives.sortArchived": "最近のアーカイブ順",
@@ -3017,6 +2897,7 @@ export function startArchiveClient(require: HostRequire) {
 			"archives.empty": "No hay sesiones archivadas.",
 			"archives.emptyFiltered": "Ningún chat coincide con sus filtros.",
 			"archives.searchPlaceholder": "Buscar chats archivados",
+			"archives.filters": "Filtros",
 			"archives.sortLabel": "Criterio de ordenación",
 			"archives.viewOptions": "Opciones de vista",
 			"archives.sortArchived": "Archivado recientemente",
@@ -3134,6 +3015,7 @@ export function startArchiveClient(require: HostRequire) {
 			"archives.empty": "Aucune session archivée.",
 			"archives.emptyFiltered": "Aucune discussion ne correspond à vos filtres.",
 			"archives.searchPlaceholder": "Rechercher dans les discussions archivées",
+			"archives.filters": "Filtres",
 			"archives.sortLabel": "Trier par",
 			"archives.viewOptions": "Options d'affichage",
 			"archives.sortArchived": "Récemment archivées",
@@ -3251,6 +3133,7 @@ export function startArchiveClient(require: HostRequire) {
 			"archives.empty": "Keine archivierten Sitzungen.",
 			"archives.emptyFiltered": "Keine Chats entsprechen Ihren Filtern.",
 			"archives.searchPlaceholder": "Archivierte Chats durchsuchen",
+			"archives.filters": "Filter",
 			"archives.sortLabel": "Sortierung",
 			"archives.viewOptions": "Ansichtsoptionen",
 			"archives.sortArchived": "Kürzlich archiviert",
@@ -3368,6 +3251,7 @@ export function startArchiveClient(require: HostRequire) {
 			"archives.empty": "Nenhuma sessão arquivada.",
 			"archives.emptyFiltered": "Nenhuma conversa corresponde aos seus filtros.",
 			"archives.searchPlaceholder": "Pesquisar conversas arquivadas",
+			"archives.filters": "Filtros",
 			"archives.sortLabel": "Ordenar por",
 			"archives.viewOptions": "Opções de exibição",
 			"archives.sortArchived": "Arquivado recentemente",
