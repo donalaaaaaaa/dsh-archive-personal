@@ -1,0 +1,166 @@
+{
+  "package": "@local/dsh-archive-personal@0.3.0",
+  "packageSha256": "455f3ec986db226befcda50a63c01300e7e2c2b862c2433c0d127d92490c3903",
+  "carrier": "Windows DSH Desktop 0.2.2-rc.3",
+  "shippedClientSha256": "e3b666fa5bc5b85772d4c6fcee5e5caad18b2aaea3e6e20effac5a98d1f38ca6",
+  "fixture": {
+    "archivedSessions": 446,
+    "workspaces": 3,
+    "multilineBodyMatches": 440
+  },
+  "surfaces": {
+    "settings": {
+      "interactiveSampleCount": 15,
+      "topMounted": 24,
+      "firstTitle": "相机轨迹 A-0001 · 回归记录",
+      "lastTitle": "渲染回归 C-0024 · 校验多相机时间戳、极端遮挡和跨帧跟踪的重复性，核查长标题截断后的检索匹配与定位",
+      "midMounted": 48,
+      "forwardKeyboard": {
+        "from": "相机轨迹 A-0097 · 回归记录",
+        "to": "相机轨迹 A-0127 · 回归记录",
+        "rows": 31,
+        "offsetDelta": 1664
+      },
+      "normalReturn": {
+        "before": 11651,
+        "after": 11651,
+        "middle": "相机轨迹 A-0212 · 校验多相机时间戳、极端遮挡和跨帧跟踪的重复性，核查长标题截断后的检索匹配与定位",
+        "visibleAgain": true
+      },
+      "scopedBodyReturn": {
+        "requested": 11984,
+        "actual": 11984,
+        "target": "插件兼容性 B-0140 · 校验多相机时间戳、极端遮挡和跨帧跟踪的重复性，核查长标题截断后的检索匹配与定位",
+        "visibleAgain": true,
+        "filterText": "筛选\n1",
+        "menuFocusInRow": true
+      },
+      "previewReturn": {
+        "before": 10194,
+        "after": 10194
+      },
+      "pageErrors": []
+    },
+    "main": {
+      "interactiveSampleCount": 15,
+      "topMounted": 24,
+      "firstTitle": "相机轨迹 A-0001 · 回归记录",
+      "lastTitle": "渲染回归 C-0024 · 校验多相机时间戳、极端遮挡和跨帧跟踪的重复性，核查长标题截断后的检索匹配与定位",
+      "midMounted": 48,
+      "forwardKeyboard": {
+        "from": "相机轨迹 A-0097 · 回归记录",
+        "to": "相机轨迹 A-0127 · 回归记录",
+        "rows": 31,
+        "offsetDelta": 1542
+      },
+      "normalReturn": {
+        "before": 11627,
+        "after": 11627,
+        "middle": "相机轨迹 A-0212 · 校验多相机时间戳、极端遮挡和跨帧跟踪的重复性，核查长标题截断后的检索匹配与定位",
+        "visibleAgain": true
+      },
+      "scopedBodyReturn": {
+        "requested": 11944,
+        "actual": 11944,
+        "target": "插件兼容性 B-0139 · 回归记录",
+        "visibleAgain": true,
+        "filterText": "筛选\n1",
+        "menuFocusInRow": true
+      },
+      "previewReturn": {
+        "before": 10173,
+        "after": 10173
+      },
+      "pageErrors": []
+    }
+  },
+  "crossSurfaceScroll": {
+    "settingsBefore": 13500,
+    "mainFirst": 0,
+    "mainBefore": 3400,
+    "settingsRestored": 13500,
+    "mainAfter": 3400
+  },
+  "frameSample": [
+    {
+      "pct": 0.05,
+      "counts": [
+        6,
+        12,
+        12,
+        12,
+        12
+      ]
+    },
+    {
+      "pct": 0.95,
+      "counts": [
+        12,
+        12,
+        12,
+        12,
+        12
+      ]
+    },
+    {
+      "pct": 0.2,
+      "counts": [
+        13,
+        13,
+        13,
+        13,
+        13
+      ]
+    },
+    {
+      "pct": 0.6,
+      "counts": [
+        12,
+        12,
+        12,
+        12,
+        12
+      ]
+    },
+    {
+      "pct": 0.01,
+      "counts": [
+        13,
+        13,
+        13,
+        13,
+        13
+      ]
+    },
+    {
+      "pct": 0.44,
+      "counts": [
+        12,
+        12,
+        12,
+        12,
+        12
+      ]
+    },
+    {
+      "pct": 0.81,
+      "counts": [
+        12,
+        12,
+        12,
+        12,
+        12
+      ]
+    },
+    {
+      "pct": 0.1,
+      "counts": [
+        12,
+        12,
+        12,
+        12,
+        12
+      ]
+    }
+  ]
+}

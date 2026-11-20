@@ -19,6 +19,7 @@ import { resolveApiUrl } from "./api-base.js";
 import { favoriteInvocations, idleArchiveCandidate, createSessionOrganizer, runSessionBatch } from "./archive-organizer.js";
 import { createOrganizerPanel, organizerZh, organizerEn, organizerRu, organizerJa, organizerEs, organizerFr, organizerDe, organizerPt } from "./archive-organizer-ui.js";
 import { createPortal } from "react-dom";
+import { WindowedArchiveGroups, archiveWindowThreshold } from "./archive-window.js";
 import { SelectionCheckbox } from "./plugin-ui.js";
 type HostRequire = Parameters<Window["__ModuleLoader__"]["load"]>[0]["factory"] extends (require: infer Require) => unknown ? Require : never;
 export function startArchiveClient(require: HostRequire) {
@@ -54,7 +55,7 @@ export function startArchiveClient(require: HostRequire) {
 		function movableWorkspaces<T extends { sessionIds?: readonly string[] }>(items: readonly T[], sessionId: string): readonly T[] {
 			return items.filter((workspace) => !workspace.sessionIds?.includes(sessionId));
 		}
-		function SettingsModal({ open, onClose, title, description, footer, children, className, width, closeLabel, t }: { open: boolean; onClose(): void; title: ReactNode; description?: ReactNode; footer?: ReactNode; children?: ReactNode; className?: string; width?: number; closeLabel?: string; t: Translate }) {
+		function SettingsModal({ open, onClose, title, description, footer, children, className, width, closeLabel, returnSessionId, t }: { open: boolean; onClose(): void; title: ReactNode; description?: ReactNode; footer?: ReactNode; children?: ReactNode; className?: string; width?: number; closeLabel?: string; returnSessionId?: string; t: Translate }) {
 			const anchor = react.useRef<HTMLSpanElement>(null);
 			const dialogRef = react.useRef<HTMLDialogElement>(null);
 			// Keep the portal in its host settings section. showModal places it in the browser's top layer.
@@ -98,11 +99,15 @@ export function startArchiveClient(require: HostRequire) {
 				dialog.showModal();
 				return () => {
 					dialog.close();
-					if (trigger instanceof HTMLElement && trigger.isConnected && document.activeElement === document.body) {
-						trigger.focus({ preventScroll: true });
+					if (document.activeElement === document.body) {
+						const fallback = returnSessionId && container?.querySelector<HTMLElement>(
+							`.dsham_settingsRow[data-archive-session="${CSS.escape(returnSessionId)}"] .dsham_settingsTitleLink`
+						);
+						const focus = trigger instanceof HTMLElement && trigger !== document.body && trigger.isConnected ? trigger : fallback;
+						if (focus) focus.focus({ preventScroll: true });
 					}
 				};
-			}, [open, container]);
+			}, [open, container, returnSessionId]);
 			const resolvedCloseLabel = closeLabel || t("common.close");
 			const dialog = (0, react_jsx_runtime.jsxs)("dialog", { ref: dialogRef, className: "dsham_modalRoot", "aria-label": typeof title === "string" ? title : undefined, onCancel: (event: { preventDefault(): void }) => { event.preventDefault(); onClose(); }, children: [
 				(0, react_jsx_runtime.jsx)("div", { className: "dsham_modalMask", onClick: onClose }),
@@ -1010,7 +1015,7 @@ export function startArchiveClient(require: HostRequire) {
 		function ArchivedSessionsSection({ archiveSessions, archiveSession, sessionStore, workspaceStore, unarchiveSession, deleteSession, unarchiveSessions, deleteArchivedSessions, archivedSessionMetadata, openConversation, focusSessionWorkspace, viewState, close, t, diagnoseOrphanSubagents, cleanOrphanSubagents, diagnoseSessionCaches, rebuildSessionCaches, refreshCacheLists, searchSessionContent, searchArchivedContent, previewArchivedSession, favoriteSessions, setSessionFavorite, favoriteSync, organizeBatch, useSessionPendingInteraction, useSessionStatus }: ArchiveProps) {
 			const sessions = (0, react.useSyncExternalStore)(sessionStore.subscribe, sessionStore.getSnapshot);
 			const workspaceState = (0, react.useSyncExternalStore)(workspaceStore.subscribe, workspaceStore.getSnapshot);
-			const [archiveTab, setArchiveTab] = (0, react.useState)("archived");
+			const [archiveTab, setArchiveTab] = (0, react.useState)(viewState?.archiveTab ?? "archived");
 			const isArchived = archiveTab === "archived";
 			const [archiveTarget, setArchiveTarget] = (0, react.useState)<string[] | null>(null);
 			const [archiveGroup, setArchiveGroup] = (0, react.useState)<ArchivedGroup | null>(null);
@@ -1035,12 +1040,12 @@ export function startArchiveClient(require: HostRequire) {
 			const [favoritesReady, setFavoritesReady] = (0, react.useState)(false);
 			const [favoriteBusy, setFavoriteBusy] = (0, react.useState)(false);
 			const favoriteLock = (0, react.useRef)(false);
-			const [filtersOpen, setFiltersOpen] = react.useState(false);
-			const [favoritesOnly, setFavoritesOnly] = (0, react.useState)(false);
-			const [searchScope, setSearchScope] = react.useState("content");
-            const [dateFrom, setDateFrom] = react.useState("");
-            const [dateTo, setDateTo] = react.useState("");
-            const [collapsedGroups, setCollapsedGroups] = (0, react.useState)(() => new Set<string>());
+			const [filtersOpen, setFiltersOpen] = react.useState(viewState?.filtersOpen ?? false);
+			const [favoritesOnly, setFavoritesOnly] = (0, react.useState)(viewState?.favoritesOnly ?? false);
+			const [searchScope, setSearchScope] = react.useState(viewState?.searchScope ?? "content");
+            const [dateFrom, setDateFrom] = react.useState(viewState?.dateFrom ?? "");
+            const [dateTo, setDateTo] = react.useState(viewState?.dateTo ?? "");
+            const [collapsedGroups, setCollapsedGroups] = (0, react.useState)(() => new Set(viewState?.collapsedGroups));
 			const [idleDays, setIdleDays] = (0, react.useState)("30");
 			const [idleRequest, setIdleRequest] = (0, react.useState)(false);
 			const [batchProgress, setBatchProgress] = (0, react.useState)<BatchProgress | null>(null);
@@ -1186,7 +1191,9 @@ export function startArchiveClient(require: HostRequire) {
 				}
 				finally { navigationPending.current = false; if (navigationActive.current) setBusy(false); }
 			};
-			(0, react.useEffect)(() => { if (viewState) Object.assign(viewState, { query, project, sortBy }); }, [query, project, sortBy, viewState]);
+			(0, react.useEffect)(() => {
+				if (viewState) Object.assign(viewState, { query, project, sortBy, archiveTab, searchScope, favoritesOnly, dateFrom, dateTo, filtersOpen, collapsedGroups });
+			}, [viewState, query, project, sortBy, archiveTab, searchScope, favoritesOnly, dateFrom, dateTo, filtersOpen, collapsedGroups]);
 			const eligibleIds = (0, react.useMemo)(() => isArchived ? workspaceState.archivedSessionIds : unarchivedSessionIds(sessions.byId, workspaceState.archivedSessionIds), [isArchived, sessions.byId, workspaceState.archivedSessionIds]);
 			const groups = (0, react.useMemo)(() => deriveArchivedGroups(sessions.byId, workspaceState.items, eligibleIds, t("group.ungrouped")), [sessions.byId, workspaceState, eligibleIds, t]);
 			const switchTab = (tab: string) => {
@@ -1274,14 +1281,16 @@ export function startArchiveClient(require: HostRequire) {
             const contentEnabled = searchScope === "content" && !invalidDate;
             const searchIds = react.useMemo(() => candidateGroups.flatMap(group => group.sessions.map(session => session.id)), [candidateGroups]);
             const contentSearch = useArchiveSearch(searchIds, query, contentEnabled, searchSessionContent ?? searchArchivedContent, sessions.byId);
-            const contentMatches = new Map(contentSearch.items.map(item => [item.sessionId, item]));
+            const contentMatches = react.useMemo(() => new Map(contentSearch.items.map(item => [item.sessionId, item])), [contentSearch.items]);
             const preview = useArchivePreview(previewArchivedSession, isArchived ? workspaceState.archivedSessionIds : []);
 			const canPreview = isArchived && typeof previewArchivedSession === "function";
 			const rowAction = t(canPreview ? "discovery.preview" : "archives.openSession");
 			const archiveAction = t(isArchived ? "archives.restore" : "archives.archiveSelected");
 			const openRow = (session: ClientSession) => canPreview ? preview.open(session, query) : viewConversation(session);
             const normalizedQuery = query.trim().toLocaleLowerCase();
-            const filteredGroups = candidateGroups.map(group => ({ ...group, sessions: group.sessions.filter(session => !normalizedQuery || displayTitle(session, t).toLocaleLowerCase().includes(normalizedQuery) || contentMatches.has(session.id)) })).filter(group => group.sessions.length);
+            const filteredGroups = react.useMemo(() => !normalizedQuery ? candidateGroups : candidateGroups.map(group => ({
+				...group, sessions: group.sessions.filter(session => displayTitle(session, t).toLocaleLowerCase().includes(normalizedQuery) || contentMatches.has(session.id))
+			})).filter(group => group.sessions.length), [candidateGroups, normalizedQuery, contentMatches, t]);
             const idleOptions = { days: Number(idleDays), now: Date.now(), favorites: favoriteSet, pending: uiFacts.pending };
             const idleCandidates = !isArchived && favoritesReady && organizeBatch
                 ? filteredGroups.flatMap(group => group.sessions.filter(session => idleArchiveCandidate(session, idleOptions)).map(session => session.id))
@@ -1508,6 +1517,52 @@ export function startArchiveClient(require: HostRequire) {
 							activeFilterCount > 0 && h(_deepseek_ai_dsh_client_ui_primitives.Button, {
 								id: "dsham-reset-filters", variant: "ghost", size: "sm", onClick: resetFilters, disabled: busy
 							}, t("discovery.clear"))))));
+			const renderRow = (session: ClientSession) => (0, react_jsx_runtime.jsxs)("div", {
+                  className: "dsham_settingsRow",
+                  "data-archive-session": session.id,
+                  "data-selected": selectedSessionIdSet.has(session.id),
+                  children: [
+                    (0, react_jsx_runtime.jsx)("label", { className: "dsham_rowCheck", children: (0, react_jsx_runtime.jsx)(ArchiveSelectionCheckbox, { checked: selectedSessionIdSet.has(session.id), disabled: busy, label: t("archives.selectSession", { name: displayTitle(session, t) }), onChange: (event) => toggleSessionSelection(session.id, event.target.checked) }) }),
+                    (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsContent", children: [
+                      (0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsham_settingsTitleLink", title: displayTitle(session, t), "aria-label": rowAction + t("common.separator") + displayTitle(session, t), disabled: busy || unarchivingSessionIds.has(session.id), onClick: () => openRow(session), children: react.createElement(HighlightedText, { text: displayTitle(session, t), query }) }),
+                      (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsMeta", children: [archiveTimeLabel(session.updatedAt, t)] }), contentMatches.has(session.id) && react.createElement("button", { type: "button", className: "dsham_settingsSnippet", disabled: busy, title: rowAction, onClick: () => openRow(session) }, react.createElement(HighlightedText, { text: contentMatches.get(session.id)?.snippet ?? "", query }))
+                    ] }),
+                    (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsActions", children: [
+                      typeof setSessionFavorite === "function" && settingsButton({ variant: "outline", className: "dsham_iconAction" + (favoriteSet.has(session.id) ? " dsham_favoriteOn" : ""), title: t(favoriteSet.has(session.id) ? "organizer.unfavorite" : "organizer.favorite"), "aria-pressed": favoriteSet.has(session.id), "aria-label": t(favoriteSet.has(session.id) ? "organizer.unfavorite" : "organizer.favorite") + t("common.separator") + displayTitle(session, t), disabled: busy || favoriteBusy || !favoritesReady, onClick: () => toggleFavorite(session.id), children: (0, react_jsx_runtime.jsx)("svg", { viewBox: "0 0 16 16", width: 16, height: 16, fill: favoriteSet.has(session.id) ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinejoin: "round", "aria-hidden": true, style: { display: "block" }, children: (0, react_jsx_runtime.jsx)("path", { d: STAR_PATH }) }) }),
+                      settingsButton({
+                        variant: "outline", className: "dsham_rowAction",
+                        title: archiveAction, "aria-label": archiveAction, children: archiveAction,
+                        disabled: busy || unarchivingSessionIds.has(session.id),
+                        onClick: () => isArchived ? onUnarchive(session.id) : performArchive([session.id])
+                      }),
+                      isArchived && (0, react_jsx_runtime.jsx)(ArchivedSessionMenu, { busy: busy || unarchivingSessionIds.has(session.id), t, title: displayTitle(session, t), onCopyId: () => copyId(session), onPreview: typeof previewArchivedSession === "function" ? () => preview.open(session, query) : undefined, onRestoreOpen: () => viewConversation(session, true), onDelete: () => requestDelete({ kind: "session", session }) })
+                    ] })
+                  ]
+                }, session.id);
+			const renderGroup = (group: ArchivedGroup, rows: ReactNode) => {
+					const target = archivedBatchTargetForGroup(group.key);
+					const completeIds = () => groups.find(item => item.key === group.key)?.sessions.map(session => session.id) ?? [];
+					return (0, react_jsx_runtime.jsxs)("section", {
+						className: "dsham_settingsGroup",
+						children: [(0, react_jsx_runtime.jsxs)("div", {
+							className: "dsham_settingsGroupHeading",
+							children: [(0, react_jsx_runtime.jsx)("h3", { className: "dsham_settingsGroupTitle", children: (0, react_jsx_runtime.jsxs)("button", { type: "button", className: "dsham_groupToggle", "aria-expanded": !collapsedGroups.has(group.key), "aria-controls": "dsham-group-" + encodeURIComponent(group.key), onClick: () => setCollapsedGroups((previous) => { const next = new Set(previous); if (next.has(group.key)) next.delete(group.key); else next.add(group.key); return next; }), children: [(0, react_jsx_runtime.jsx)(collapsedGroups.has(group.key) ? _deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutlineMedium : _deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineMedium, {}), (0, react_jsx_runtime.jsx)(collapsedGroups.has(group.key) ? _deepseek_ai_dsh_client_ui_primitives.IconFolderCloseMedium : _deepseek_ai_dsh_client_ui_primitives.IconFolderOpenOutlineMedium, {}), (0, react_jsx_runtime.jsx)("span", { children: group.title })] }) }), (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsGroupMeta", children: [(0, react_jsx_runtime.jsx)("span", { className: "dsham_settingsCount", children: t("archives.sessionCount", { n: group.sessions.length }) }), (0, react_jsx_runtime.jsx)(ArchivedGroupActions, { group, busy, onArchive: isArchived ? undefined : () => requestArchive(completeIds(), group), onRestore: () => onBatchUnarchive(target), onDelete: () => requestDelete({ kind: "batch", target, title: group.title, count: isArchived ? deriveArchivedBatchIds(workspaceState.archivedSessionIds, workspaceState.items, target).length : completeIds().length }), t })] })]
+						}), (0, react_jsx_runtime.jsx)("div", {
+							className: "dsham_settingsList", id: "dsham-group-" + encodeURIComponent(group.key),
+							hidden: collapsedGroups.has(group.key) || undefined,
+							children: !collapsedGroups.has(group.key) && rows
+						})]
+					}, group.key);
+				};
+			const windowed = visibleSessionIds.length > archiveWindowThreshold &&
+				typeof IntersectionObserver !== "undefined" && typeof ResizeObserver !== "undefined";
+			const groupRows = windowed
+				? react.createElement(WindowedArchiveGroups, {
+					groups: filteredGroups, collapsed: collapsedGroups, renderGroup, renderRow, viewState,
+					previewId: preview.target?.session.id, hasSnippet: id => contentMatches.has(id),
+					scopeKey: JSON.stringify([archiveTab, project, sortBy, query, searchScope, favoritesOnly, dateFrom, dateTo]),
+				})
+				: filteredGroups.map(group => renderGroup(group, collapsedGroups.has(group.key) ? null : group.sessions.map(renderRow)));
 			return (0, react_jsx_runtime.jsxs)("section", {
 				className: "dsham_settings",
 				"aria-label": t("archives.title"),
@@ -1552,44 +1607,10 @@ export function startArchiveClient(require: HostRequire) {
 					onArchive: isArchived ? undefined : () => requestArchive([...selectedSessionIds]),
 					onRestore: onSelectedUnarchive,
 					onDelete: () => requestDelete({ kind: "batch", target: { scope: "sessions", sessionIds: selectedSessionIds }, count: selectedSessionIds.length })
-				}), groups.length === 0 ? (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsEmpty", children: t(isArchived ? "archives.empty" : "archives.emptyUnarchived") }) : filteredGroups.length === 0 ? (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsEmpty", children: contentSearch.status === "loading" || contentSearch.status === "error" || contentSearch.failures.length ? null : t("archives.emptyFiltered") }) : filteredGroups.map((group) => {
-					const target = archivedBatchTargetForGroup(group.key);
-					const groupSessionIds = groups.find((item) => item.key === group.key)?.sessions.map((session) => session.id) ?? [];
-					const count = isArchived ? deriveArchivedBatchIds(workspaceState.archivedSessionIds, workspaceState.items, target).length : groupSessionIds.length;
-					return (0, react_jsx_runtime.jsxs)("section", {
-						className: "dsham_settingsGroup",
-						children: [(0, react_jsx_runtime.jsxs)("div", {
-							className: "dsham_settingsGroupHeading",
-							children: [(0, react_jsx_runtime.jsx)("h3", { className: "dsham_settingsGroupTitle", children: (0, react_jsx_runtime.jsxs)("button", { type: "button", className: "dsham_groupToggle", "aria-expanded": !collapsedGroups.has(group.key), "aria-controls": "dsham-group-" + encodeURIComponent(group.key), onClick: () => setCollapsedGroups((previous) => { const next = new Set(previous); if (next.has(group.key)) next.delete(group.key); else next.add(group.key); return next; }), children: [(0, react_jsx_runtime.jsx)(collapsedGroups.has(group.key) ? _deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutlineMedium : _deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineMedium, {}), (0, react_jsx_runtime.jsx)(collapsedGroups.has(group.key) ? _deepseek_ai_dsh_client_ui_primitives.IconFolderCloseMedium : _deepseek_ai_dsh_client_ui_primitives.IconFolderOpenOutlineMedium, {}), (0, react_jsx_runtime.jsx)("span", { children: group.title })] }) }), (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsGroupMeta", children: [(0, react_jsx_runtime.jsx)("span", { className: "dsham_settingsCount", children: t("archives.sessionCount", { n: group.sessions.length }) }), (0, react_jsx_runtime.jsx)(ArchivedGroupActions, { group, busy, onArchive: isArchived ? undefined : () => requestArchive(groupSessionIds, group), onRestore: () => onBatchUnarchive(target), onDelete: () => requestDelete({ kind: "batch", target, title: group.title, count }), t })] })]
-						}), (0, react_jsx_runtime.jsx)("div", {
-							className: "dsham_settingsList", id: "dsham-group-" + encodeURIComponent(group.key),
-							hidden: collapsedGroups.has(group.key) || undefined,
-							children: !collapsedGroups.has(group.key) && group.sessions.map((session) => (0, react_jsx_runtime.jsxs)("div", {
-                  className: "dsham_settingsRow",
-                  "data-selected": selectedSessionIdSet.has(session.id),
-                  children: [
-                    (0, react_jsx_runtime.jsx)("label", { className: "dsham_rowCheck", children: (0, react_jsx_runtime.jsx)(ArchiveSelectionCheckbox, { checked: selectedSessionIdSet.has(session.id), disabled: busy, label: t("archives.selectSession", { name: displayTitle(session, t) }), onChange: (event) => toggleSessionSelection(session.id, event.target.checked) }) }),
-                    (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsContent", children: [
-                      (0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsham_settingsTitleLink", title: displayTitle(session, t), "aria-label": rowAction + t("common.separator") + displayTitle(session, t), disabled: busy || unarchivingSessionIds.has(session.id), onClick: () => openRow(session), children: react.createElement(HighlightedText, { text: displayTitle(session, t), query }) }),
-                      (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsMeta", children: [archiveTimeLabel(session.updatedAt, t)] }), contentMatches.has(session.id) && react.createElement("button", { type: "button", className: "dsham_settingsSnippet", disabled: busy, title: rowAction, onClick: () => openRow(session) }, react.createElement(HighlightedText, { text: contentMatches.get(session.id)?.snippet ?? "", query }))
-                    ] }),
-                    (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsActions", children: [
-                      typeof setSessionFavorite === "function" && settingsButton({ variant: "outline", className: "dsham_iconAction" + (favoriteSet.has(session.id) ? " dsham_favoriteOn" : ""), title: t(favoriteSet.has(session.id) ? "organizer.unfavorite" : "organizer.favorite"), "aria-pressed": favoriteSet.has(session.id), "aria-label": t(favoriteSet.has(session.id) ? "organizer.unfavorite" : "organizer.favorite") + t("common.separator") + displayTitle(session, t), disabled: busy || favoriteBusy || !favoritesReady, onClick: () => toggleFavorite(session.id), children: (0, react_jsx_runtime.jsx)("svg", { viewBox: "0 0 16 16", width: 16, height: 16, fill: favoriteSet.has(session.id) ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinejoin: "round", "aria-hidden": true, style: { display: "block" }, children: (0, react_jsx_runtime.jsx)("path", { d: STAR_PATH }) }) }),
-                      settingsButton({
-                        variant: "outline", className: "dsham_rowAction",
-                        title: archiveAction, "aria-label": archiveAction, children: archiveAction,
-                        disabled: busy || unarchivingSessionIds.has(session.id),
-                        onClick: () => isArchived ? onUnarchive(session.id) : performArchive([session.id])
-                      }),
-                      isArchived && (0, react_jsx_runtime.jsx)(ArchivedSessionMenu, { busy: busy || unarchivingSessionIds.has(session.id), t, title: displayTitle(session, t), onCopyId: () => copyId(session), onPreview: typeof previewArchivedSession === "function" ? () => preview.open(session, query) : undefined, onRestoreOpen: () => viewConversation(session, true), onDelete: () => requestDelete({ kind: "session", session }) })
-                    ] })
-                  ]
-                }, session.id))
-						})]
-					}, group.key);
-				}), renderOrganizer("tools"), react.createElement(SettingsModal, {
+				}), groups.length === 0 ? (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsEmpty", children: t(isArchived ? "archives.empty" : "archives.emptyUnarchived") }) : filteredGroups.length === 0 ? (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsEmpty", children: contentSearch.status === "loading" || contentSearch.status === "error" || contentSearch.failures.length ? null : t("archives.emptyFiltered") }) : groupRows, renderOrganizer("tools"), react.createElement(SettingsModal, {
                     width: 900,
                     className: "dsham_modalWide",
+                    returnSessionId: preview.target?.session.id,
                     t,
                     open: preview.target !== null,
                     onClose: preview.close,
@@ -2072,6 +2093,7 @@ export function startArchiveClient(require: HostRequire) {
 			".dsham_settingsList[hidden]{display:none!important;border:0!important}",
 			".dsham_settingsRow{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:46px;padding:4px 10px;border-bottom:1px solid var(--dsw-alias-border-l2)}",
 			".dsham_settingsRow:last-child{border-bottom:0}",
+			".dsham_rowBlock{display:grid;min-width:0}.dsham_rowBlock:not(:last-child)>.dsham_settingsRow:last-child{border-bottom:1px solid var(--dsw-alias-border-l2)}",
 			".dsham_rowCheck{display:grid;place-items:center;align-self:stretch;cursor:pointer}",
 			".dsham_rowAction{min-height:30px;padding-inline:9px;white-space:nowrap}",
 			"@media(pointer:coarse){.dsham_rowAction{min-height:40px}}",

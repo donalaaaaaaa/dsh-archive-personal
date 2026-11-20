@@ -464,6 +464,75 @@ test("归档处理完成后不等列表刷新就关闭确认框", async () => {
 	await pending;
 });
 
+test("虚拟列表从完整筛选结果全选，折叠分组仍按完整工作区恢复", async testContext => {
+  for (const name of ["IntersectionObserver", "ResizeObserver"]) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value: class {} });
+    testContext.after(() => original ? Object.defineProperty(globalThis, name, original) : Reflect.deleteProperty(globalThis, name));
+  }
+  const values = []; let cursor = 0;
+  const hooks = { ...statics.react,
+    useSyncExternalStore: (_subscribe, snapshot) => snapshot(),
+    useState: initial => {
+      const index = cursor++;
+      if (!(index in values)) values[index] = typeof initial === "function" ? initial() : initial;
+      return [values[index], next => { values[index] = typeof next === "function" ? next(values[index]) : next; }];
+    },
+    useRef: initial => values[cursor++] ??= { current: initial },
+    useMemo: fn => fn(), useCallback: fn => fn, useEffect() {}, useLayoutEffect() {}
+  };
+  const client = factories.get("@local/dsh-archive-personal")(name => name === "react" ? hooks : statics[name]);
+  const workspace = (id, count) => ({
+    workspaceId: id, title: id, sessionIds: Array.from({ length: count }, (_, i) => id + "-" + i)
+  });
+  const items = [workspace("a", 512), workspace("b", 128)];
+  const allIds = items.flatMap(item => item.sessionIds);
+  const isMatch = id => Number(id.split("-")[1]) % 2 === 0;
+  const byId = Object.fromEntries(allIds.map(id => [id, { id, title: (isMatch(id) ? "needle " : "other ") + id, updatedAt: 1 }]));
+  const calls = [];
+  const props = {
+    sessionStore: source({ byId }), workspaceStore: source({ items, archivedSessionIds: allIds }),
+    archivedSessionMetadata: async () => ({ items: [] }), t: key => key,
+    organizeBatch: async (kind, ids) => { calls.push({ kind, ids }); throw Error("fixture rejects mutation"); }
+  };
+  const nodes = node => Array.isArray(node) ? node.flatMap(nodes) : node?.props ? [node, ...nodes(node.props.children)] : [];
+  const render = () => { cursor = 0; return client.__test.ArchivedSessionsSection(props); };
+  let tree = render();
+  const toolbar = () => nodes(tree).find(node => node.type?.name === "ArchiveSelectionToolbar").props;
+  const search = value => {
+    nodes(tree).find(node => node.props.type === "search").props.onChange({ target: { value } });
+    tree = render();
+  };
+  const windowProps = () => nodes(tree).find(node => typeof node.props.renderGroup === "function" && Array.isArray(node.props.groups))?.props;
+  const header = key => {
+    const window = windowProps();
+    const group = window.groups.find(item => item.key === key);
+    // A header can enter the viewport while every row of its project is outside it.
+    return nodes(window.renderGroup(group, []));
+  };
+  search("needle");
+  assert.ok(windowProps(), "320 filtered sessions must use the windowed list");
+  const toggle = header("a").find(node => node.props.className === "dsham_groupToggle");
+  toggle.props.onClick(); tree = render();
+  assert.equal(header("a").find(node => node.props.className === "dsham_groupToggle").props["aria-expanded"], false);
+  assert.equal(toolbar().visibleCount, 320);
+  toolbar().onToggle(true); tree = render();
+  assert.equal(toolbar().selectedCount, 320);
+  assert.equal(toolbar().allVisibleSelected, true);
+
+  await header("a").find(node => node.type?.name === "ArchivedGroupActions").props.onRestore();
+  assert.deepEqual(calls[0], { kind: "restore", ids: items[0].sessionIds }, "项目命令包含未匹配和未挂载的会话");
+  tree = render();
+  search("needle b-");
+  assert.equal(toolbar().visibleCount, 64);
+  assert.equal(toolbar().hiddenCount, 256);
+  toolbar().onToggle(false); tree = render();
+  assert.equal(toolbar().selectedCount, 256);
+  assert.equal(toolbar().selectedVisibleCount, 0);
+  await toolbar().onRestore();
+  assert.deepEqual(calls[1], { kind: "restore", ids: items[0].sessionIds.filter(isMatch) }, "跨筛选保留的选择按真实 ID 提交");
+});
+
 test("整理页收藏、闲置预览、部分失败重试及撤回形成完整闭环", async () => {
   const values = []; let cursor = 0;
   const hooks = { ...statics.react,

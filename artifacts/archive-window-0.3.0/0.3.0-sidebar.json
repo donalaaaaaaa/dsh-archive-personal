@@ -1,0 +1,312 @@
+[
+  {
+    "surface": "sidebar",
+    "size": 50,
+    "rowsAtTop": 50,
+    "rowsAtEnd": 50,
+    "elementsAtTop": 1035,
+    "mountMs": 22.399999991059303,
+    "filterMs": 4.4000000059604645,
+    "clearMs": 24.400000005960464,
+    "mountFrameMs": 52.70000000298023,
+    "filterFrameMs": 7.9000000059604645,
+    "clearFrameMs": 50.400000005960464,
+    "endFrameMs": 4.5,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "dsham_mainPanel",
+      "clientHeight": 850,
+      "scrollHeight": 3259,
+      "clientWidth": 1000
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "dsham_mainPanel",
+        "clientHeight": 850,
+        "scrollHeight": 3259,
+        "clientWidth": 1000
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "sidebar",
+    "size": 1000,
+    "rowsAtTop": 24,
+    "rowsAtEnd": 32,
+    "elementsAtTop": 653,
+    "mountMs": 18.399999991059303,
+    "filterMs": 3.800000011920929,
+    "clearMs": 12.100000008940697,
+    "mountFrameMs": 38.3999999910593,
+    "filterFrameMs": 6.800000011920929,
+    "clearFrameMs": 25.200000002980232,
+    "endFrameMs": 11.700000002980232,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "dsham_mainPanel",
+      "clientHeight": 850,
+      "scrollHeight": 55514,
+      "clientWidth": 1000
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "dsham_mainPanel",
+        "clientHeight": 850,
+        "scrollHeight": 55514,
+        "clientWidth": 1000
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "sidebar",
+    "size": 1000,
+    "rowsAtTop": 24,
+    "rowsAtEnd": 32,
+    "elementsAtTop": 653,
+    "mountMs": 12.200000002980232,
+    "filterMs": 3.7999999970197678,
+    "clearMs": 12.100000008940697,
+    "mountFrameMs": 27.700000002980232,
+    "filterFrameMs": 8.400000005960464,
+    "clearFrameMs": 23.100000008940697,
+    "endFrameMs": 15.400000005960464,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "dsham_mainPanel",
+      "clientHeight": 850,
+      "scrollHeight": 55514,
+      "clientWidth": 1000
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "dsham_mainPanel",
+        "clientHeight": 850,
+        "scrollHeight": 55514,
+        "clientWidth": 1000
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "sidebar",
+    "size": 50,
+    "rowsAtTop": 50,
+    "rowsAtEnd": 50,
+    "elementsAtTop": 1035,
+    "mountMs": 17.200000002980232,
+    "filterMs": 2.7999999970197678,
+    "clearMs": 15.5,
+    "mountFrameMs": 40.70000000298023,
+    "filterFrameMs": 5.5999999940395355,
+    "clearFrameMs": 35.29999999701977,
+    "endFrameMs": 2.2999999970197678,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "dsham_mainPanel",
+      "clientHeight": 850,
+      "scrollHeight": 3259,
+      "clientWidth": 1000
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "dsham_mainPanel",
+        "clientHeight": 850,
+        "scrollHeight": 3259,
+        "clientWidth": 1000
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "sidebar",
+    "size": 50,
+    "rowsAtTop": 50,
+    "rowsAtEnd": 50,
+    "elementsAtTop": 1035,
+    "mountMs": 19.5,
+    "filterMs": 2.7999999970197678,
+    "clearMs": 14,
+    "mountFrameMs": 44.099999994039536,
+    "filterFrameMs": 5.600000008940697,
+    "clearFrameMs": 33.1000000089407,
+    "endFrameMs": 4.100000008940697,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "dsham_mainPanel",
+      "clientHeight": 850,
+      "scrollHeight": 3259,
+      "clientWidth": 1000
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "dsham_mainPanel",
+        "clientHeight": 850,
+        "scrollHeight": 3259,
+        "clientWidth": 1000
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "sidebar",
+    "size": 1000,
+    "rowsAtTop": 24,
+    "rowsAtEnd": 32,
+    "elementsAtTop": 653,
+    "mountMs": 13.900000005960464,
+    "filterMs": 2.7999999970197678,
+    "clearMs": 11.5,
+    "mountFrameMs": 29.200000002980232,
+    "filterFrameMs": 5.399999991059303,
+    "clearFrameMs": 23.299999997019768,
+    "endFrameMs": 12.700000002980232,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "dsham_mainPanel",
+      "clientHeight": 850,
+      "scrollHeight": 55514,
+      "clientWidth": 1000
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "dsham_mainPanel",
+        "clientHeight": 850,
+        "scrollHeight": 55514,
+        "clientWidth": 1000
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "sidebar",
+    "size": 1000,
+    "rowsAtTop": 24,
+    "rowsAtEnd": 32,
+    "elementsAtTop": 653,
+    "mountMs": 18.299999997019768,
+    "filterMs": 3,
+    "clearMs": 10.099999994039536,
+    "mountFrameMs": 37.79999999701977,
+    "filterFrameMs": 5.5999999940395355,
+    "clearFrameMs": 22.200000002980232,
+    "endFrameMs": 12.5,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "dsham_mainPanel",
+      "clientHeight": 850,
+      "scrollHeight": 55514,
+      "clientWidth": 1000
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "dsham_mainPanel",
+        "clientHeight": 850,
+        "scrollHeight": 55514,
+        "clientWidth": 1000
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "sidebar",
+    "size": 50,
+    "rowsAtTop": 50,
+    "rowsAtEnd": 50,
+    "elementsAtTop": 1035,
+    "mountMs": 21.200000002980232,
+    "filterMs": 2.800000011920929,
+    "clearMs": 14.5,
+    "mountFrameMs": 45.29999999701977,
+    "filterFrameMs": 5.4000000059604645,
+    "clearFrameMs": 36.400000005960464,
+    "endFrameMs": 4.299999997019768,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "dsham_mainPanel",
+      "clientHeight": 850,
+      "scrollHeight": 3259,
+      "clientWidth": 1000
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "dsham_mainPanel",
+        "clientHeight": 850,
+        "scrollHeight": 3259,
+        "clientWidth": 1000
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "sidebar",
+    "size": 50,
+    "rowsAtTop": 50,
+    "rowsAtEnd": 50,
+    "elementsAtTop": 1035,
+    "mountMs": 15.600000008940697,
+    "filterMs": 3,
+    "clearMs": 14.300000011920929,
+    "mountFrameMs": 42.29999999701977,
+    "filterFrameMs": 5.9000000059604645,
+    "clearFrameMs": 33.400000005960464,
+    "endFrameMs": 4.4000000059604645,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "dsham_mainPanel",
+      "clientHeight": 850,
+      "scrollHeight": 3259,
+      "clientWidth": 1000
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "dsham_mainPanel",
+        "clientHeight": 850,
+        "scrollHeight": 3259,
+        "clientWidth": 1000
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "sidebar",
+    "size": 1000,
+    "rowsAtTop": 24,
+    "rowsAtEnd": 32,
+    "elementsAtTop": 653,
+    "mountMs": 12.400000005960464,
+    "filterMs": 3.0999999940395355,
+    "clearMs": 10.700000002980232,
+    "mountFrameMs": 28.400000005960464,
+    "filterFrameMs": 5.9000000059604645,
+    "clearFrameMs": 23.299999997019768,
+    "endFrameMs": 10.600000008940697,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "dsham_mainPanel",
+      "clientHeight": 850,
+      "scrollHeight": 55514,
+      "clientWidth": 1000
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "dsham_mainPanel",
+        "clientHeight": 850,
+        "scrollHeight": 55514,
+        "clientWidth": 1000
+      }
+    ],
+    "lastVisible": true
+  }
+]

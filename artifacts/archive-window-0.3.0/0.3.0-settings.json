@@ -1,0 +1,312 @@
+[
+  {
+    "surface": "settings",
+    "size": 50,
+    "rowsAtTop": 50,
+    "rowsAtEnd": 50,
+    "elementsAtTop": 1035,
+    "mountMs": 18.5,
+    "filterMs": 2.7000000029802322,
+    "clearMs": 14.099999994039536,
+    "mountFrameMs": 41.599999994039536,
+    "filterFrameMs": 5.5,
+    "clearFrameMs": 39,
+    "endFrameMs": 4.299999997019768,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "AnXs9G_options",
+      "clientHeight": 746,
+      "scrollHeight": 3207,
+      "clientWidth": 612
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "AnXs9G_options",
+        "clientHeight": 746,
+        "scrollHeight": 3207,
+        "clientWidth": 612
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "settings",
+    "size": 1000,
+    "rowsAtTop": 24,
+    "rowsAtEnd": 32,
+    "elementsAtTop": 653,
+    "mountMs": 13.899999991059303,
+    "filterMs": 2.699999988079071,
+    "clearMs": 11.799999997019768,
+    "mountFrameMs": 28.399999991059303,
+    "filterFrameMs": 5.399999991059303,
+    "clearFrameMs": 23.900000005960464,
+    "endFrameMs": 10.299999997019768,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "AnXs9G_options",
+      "clientHeight": 746,
+      "scrollHeight": 55462,
+      "clientWidth": 612
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "AnXs9G_options",
+        "clientHeight": 746,
+        "scrollHeight": 55462,
+        "clientWidth": 612
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "settings",
+    "size": 1000,
+    "rowsAtTop": 24,
+    "rowsAtEnd": 32,
+    "elementsAtTop": 653,
+    "mountMs": 13.399999991059303,
+    "filterMs": 2.800000011920929,
+    "clearMs": 11,
+    "mountFrameMs": 27,
+    "filterFrameMs": 5.5,
+    "clearFrameMs": 22.600000008940697,
+    "endFrameMs": 10.299999997019768,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "AnXs9G_options",
+      "clientHeight": 746,
+      "scrollHeight": 55462,
+      "clientWidth": 612
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "AnXs9G_options",
+        "clientHeight": 746,
+        "scrollHeight": 55462,
+        "clientWidth": 612
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "settings",
+    "size": 50,
+    "rowsAtTop": 50,
+    "rowsAtEnd": 50,
+    "elementsAtTop": 1035,
+    "mountMs": 19.099999994039536,
+    "filterMs": 3.4000000059604645,
+    "clearMs": 14.200000002980232,
+    "mountFrameMs": 45.29999999701977,
+    "filterFrameMs": 6.300000011920929,
+    "clearFrameMs": 38.6000000089407,
+    "endFrameMs": 4.299999997019768,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "AnXs9G_options",
+      "clientHeight": 746,
+      "scrollHeight": 3207,
+      "clientWidth": 612
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "AnXs9G_options",
+        "clientHeight": 746,
+        "scrollHeight": 3207,
+        "clientWidth": 612
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "settings",
+    "size": 50,
+    "rowsAtTop": 50,
+    "rowsAtEnd": 50,
+    "elementsAtTop": 1035,
+    "mountMs": 29.900000005960464,
+    "filterMs": 2.8999999910593033,
+    "clearMs": 14.900000005960464,
+    "mountFrameMs": 56.1000000089407,
+    "filterFrameMs": 5.799999997019768,
+    "clearFrameMs": 35.29999999701977,
+    "endFrameMs": 3.3999999910593033,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "AnXs9G_options",
+      "clientHeight": 746,
+      "scrollHeight": 3207,
+      "clientWidth": 612
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "AnXs9G_options",
+        "clientHeight": 746,
+        "scrollHeight": 3207,
+        "clientWidth": 612
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "settings",
+    "size": 1000,
+    "rowsAtTop": 24,
+    "rowsAtEnd": 32,
+    "elementsAtTop": 653,
+    "mountMs": 14.299999997019768,
+    "filterMs": 3,
+    "clearMs": 11,
+    "mountFrameMs": 29.799999997019768,
+    "filterFrameMs": 6.100000008940697,
+    "clearFrameMs": 23.799999997019768,
+    "endFrameMs": 10.599999994039536,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "AnXs9G_options",
+      "clientHeight": 746,
+      "scrollHeight": 55462,
+      "clientWidth": 612
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "AnXs9G_options",
+        "clientHeight": 746,
+        "scrollHeight": 55462,
+        "clientWidth": 612
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "settings",
+    "size": 1000,
+    "rowsAtTop": 24,
+    "rowsAtEnd": 32,
+    "elementsAtTop": 653,
+    "mountMs": 13.100000008940697,
+    "filterMs": 3.300000011920929,
+    "clearMs": 10.5,
+    "mountFrameMs": 27.799999997019768,
+    "filterFrameMs": 5.9000000059604645,
+    "clearFrameMs": 23.299999997019768,
+    "endFrameMs": 12.200000002980232,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "AnXs9G_options",
+      "clientHeight": 746,
+      "scrollHeight": 55462,
+      "clientWidth": 612
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "AnXs9G_options",
+        "clientHeight": 746,
+        "scrollHeight": 55462,
+        "clientWidth": 612
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "settings",
+    "size": 50,
+    "rowsAtTop": 50,
+    "rowsAtEnd": 50,
+    "elementsAtTop": 1035,
+    "mountMs": 17.700000002980232,
+    "filterMs": 2.8999999910593033,
+    "clearMs": 12.299999997019768,
+    "mountFrameMs": 40.70000000298023,
+    "filterFrameMs": 5.899999991059303,
+    "clearFrameMs": 34.79999999701977,
+    "endFrameMs": 4.299999997019768,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "AnXs9G_options",
+      "clientHeight": 746,
+      "scrollHeight": 3207,
+      "clientWidth": 612
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "AnXs9G_options",
+        "clientHeight": 746,
+        "scrollHeight": 3207,
+        "clientWidth": 612
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "settings",
+    "size": 50,
+    "rowsAtTop": 50,
+    "rowsAtEnd": 50,
+    "elementsAtTop": 1035,
+    "mountMs": 20.399999991059303,
+    "filterMs": 3.4000000059604645,
+    "clearMs": 12.299999997019768,
+    "mountFrameMs": 45.099999994039536,
+    "filterFrameMs": 7.600000008940697,
+    "clearFrameMs": 36.3999999910593,
+    "endFrameMs": 5.199999988079071,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "AnXs9G_options",
+      "clientHeight": 746,
+      "scrollHeight": 3207,
+      "clientWidth": 612
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "AnXs9G_options",
+        "clientHeight": 746,
+        "scrollHeight": 3207,
+        "clientWidth": 612
+      }
+    ],
+    "lastVisible": true
+  },
+  {
+    "surface": "settings",
+    "size": 1000,
+    "rowsAtTop": 24,
+    "rowsAtEnd": 32,
+    "elementsAtTop": 653,
+    "mountMs": 15.399999991059303,
+    "filterMs": 3,
+    "clearMs": 18,
+    "mountFrameMs": 30.5,
+    "filterFrameMs": 6,
+    "clearFrameMs": 37.400000005960464,
+    "endFrameMs": 11.5,
+    "scroller": {
+      "tag": "DIV",
+      "cls": "AnXs9G_options",
+      "clientHeight": 746,
+      "scrollHeight": 55462,
+      "clientWidth": 612
+    },
+    "ancestors": [
+      {
+        "tag": "DIV",
+        "cls": "AnXs9G_options",
+        "clientHeight": 746,
+        "scrollHeight": 55462,
+        "clientWidth": 612
+      }
+    ],
+    "lastVisible": true
+  }
+]

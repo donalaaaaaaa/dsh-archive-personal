@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-archive-personal",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "DSH 个人归档：检索、预览、收藏、批量归档与恢复。",
   "type": "module",
   "packageManager": "pnpm@11.22.0",

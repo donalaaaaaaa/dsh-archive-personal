@@ -1,0 +1,119 @@
+{
+  "packageSha256": "455F3EC986DB226BEFCDA50A63C01300E7E2C2B862C2433C0D127D92490C3903",
+  "baselineOriginalClientSha256": "449738b2073375b30515912d5e176a1b26c4e10d3960e178fce7b6227997ee8c",
+  "candidateOriginalClientSha256": "e3b666fa5bc5b85772d4c6fcee5e5caad18b2aaea3e6e20effac5a98d1f38ca6",
+  "trialCountPerSizePerSurface": 5,
+  "dataSource": "Synthetic in-memory session and workspace snapshots, five expanded groups in an actual DSH 0.2.2-rc.3 Web host.",
+  "units": "milliseconds for clocks, counts for elements and rows",
+  "timingBoundary": "Synchronous clocks end after forced layout. Frame clocks end at first animation-frame callback with expected visible title and no visible empty row-block. Mount measures archive section remount inside an already open surface.",
+  "surfaces": {
+    "settings": {
+      "0.2.0": {
+        "50": {
+          "rowsAtTop": 50,
+          "rowsAtEnd": 50,
+          "elementsAtTop": 1035,
+          "mountMs": 20.2,
+          "filterMs": 3.2,
+          "clearMs": 15.7,
+          "mountFrameMs": 46.7,
+          "filterFrameMs": 5.5,
+          "clearFrameMs": 33.9,
+          "endFrameMs": 4.4
+        },
+        "1000": {
+          "rowsAtTop": 1000,
+          "rowsAtEnd": 1000,
+          "elementsAtTop": 18135,
+          "mountMs": 230,
+          "filterMs": 34.3,
+          "clearMs": 234.9,
+          "mountFrameMs": 598.8,
+          "filterFrameMs": 43.3,
+          "clearFrameMs": 274.1,
+          "endFrameMs": 21.9
+        }
+      },
+      "0.3.0": {
+        "50": {
+          "rowsAtTop": 50,
+          "rowsAtEnd": 50,
+          "elementsAtTop": 1035,
+          "mountMs": 19.1,
+          "filterMs": 2.9,
+          "clearMs": 14.1,
+          "mountFrameMs": 45.1,
+          "filterFrameMs": 5.9,
+          "clearFrameMs": 36.4,
+          "endFrameMs": 4.3
+        },
+        "1000": {
+          "rowsAtTop": 24,
+          "rowsAtEnd": 32,
+          "elementsAtTop": 653,
+          "mountMs": 13.9,
+          "filterMs": 3,
+          "clearMs": 11,
+          "mountFrameMs": 28.4,
+          "filterFrameMs": 5.9,
+          "clearFrameMs": 23.8,
+          "endFrameMs": 10.6
+        }
+      }
+    },
+    "sidebar": {
+      "0.2.0": {
+        "50": {
+          "rowsAtTop": 50,
+          "rowsAtEnd": 50,
+          "elementsAtTop": 1035,
+          "mountMs": 14.6,
+          "filterMs": 2.5,
+          "clearMs": 12.2,
+          "mountFrameMs": 38.8,
+          "filterFrameMs": 5.2,
+          "clearFrameMs": 27.4,
+          "endFrameMs": 6
+        },
+        "1000": {
+          "rowsAtTop": 1000,
+          "rowsAtEnd": 1000,
+          "elementsAtTop": 18135,
+          "mountMs": 209.7,
+          "filterMs": 36.7,
+          "clearMs": 204.8,
+          "mountFrameMs": 508.8,
+          "filterFrameMs": 42.8,
+          "clearFrameMs": 242.2,
+          "endFrameMs": 22
+        }
+      },
+      "0.3.0": {
+        "50": {
+          "rowsAtTop": 50,
+          "rowsAtEnd": 50,
+          "elementsAtTop": 1035,
+          "mountMs": 19.5,
+          "filterMs": 2.8,
+          "clearMs": 14.5,
+          "mountFrameMs": 44.1,
+          "filterFrameMs": 5.6,
+          "clearFrameMs": 35.3,
+          "endFrameMs": 4.3
+        },
+        "1000": {
+          "rowsAtTop": 24,
+          "rowsAtEnd": 32,
+          "elementsAtTop": 653,
+          "mountMs": 13.9,
+          "filterMs": 3.1,
+          "clearMs": 11.5,
+          "mountFrameMs": 29.2,
+          "filterFrameMs": 5.9,
+          "clearFrameMs": 23.3,
+          "endFrameMs": 12.5
+        }
+      }
+    }
+  }
+}

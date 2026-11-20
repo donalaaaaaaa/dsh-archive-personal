@@ -44,6 +44,12 @@ export interface FavoriteSync {
   getSnapshot(): { ready: boolean; ids: ReadonlySet<string>; pending: ReadonlySet<string> };
   adopt(favoriteSessionIds: readonly string[]): void;
 }
+export interface ArchiveViewState {
+  query?: string; project?: string; sortBy?: string; archiveTab?: string;
+  searchScope?: string; favoritesOnly?: boolean; dateFrom?: string; dateTo?: string;
+  filtersOpen?: boolean; collapsedGroups?: ReadonlySet<string>;
+  scrollPositions?: Partial<Record<"main" | "settings", { scope: string; top: number }>>;
+}
 export interface ArchiveProps {
   diagnoseSessionCaches?(): Promise<CacheDiagnosis>;
   rebuildSessionCaches?(input: { items: CacheCandidate[] }): Promise<CacheRebuildResult>;
@@ -56,7 +62,7 @@ export interface ArchiveProps {
   deleteArchivedSessions(target: BatchTarget): Promise<DeletedBatch>;
   archivedSessionMetadata(): Promise<{ items: { sessionId: string; createdAt: number }[] }>;
   openConversation(id: string): unknown; focusSessionWorkspace?(id: string): Promise<unknown>;
-  viewState?: { query?: string; project?: string; sortBy?: string }; close?(): void; t: Translate;
+  viewState?: ArchiveViewState; close?(): void; t: Translate;
   searchSessionContent?: (input: {sessionIds: string[]; query: string}) => Promise<unknown>;
   searchArchivedContent?: (input: {sessionIds: string[]; query: string}) => Promise<unknown>;
   previewArchivedSession: (input: {sessionId: string; query: string}) => Promise<ArchivePreviewResult>;
