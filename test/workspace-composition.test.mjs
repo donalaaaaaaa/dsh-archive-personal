@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 // 使用真实 Cordis、官方工作区插件和插槽服务验证组合与卸载。
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -39,7 +40,7 @@ async function load(id, path = join(dirname(require.resolve(`${id}/package.json`
 const renderer = await load("@deepseek-ai/dsh-client-ui-renderer");
 const SlotRegistry = renderer.SlotRegistry ?? store.exports.SlotRegistry;
 const official = await load("@deepseek-ai/dsh-client-ui-workspace");
-const archive = await load("@michengai/dsh-archive-manager", fileURLToPath(new URL("../lib/client.js", import.meta.url)));
+const archive = await load("@local/dsh-archive-personal", fileURLToPath(new URL("../lib/client.js", import.meta.url)));
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const source = (state) => ({ getSnapshot: () => state, subscribe: () => () => {} });
 // 0.1.7-rc.2 起官方工作区与侧栏客户端在 cordis inject 里要求 shortcuts 服务；
@@ -134,7 +135,7 @@ test("真实官方导航监听器：显式查看归档不再被清空，切换�
 });
 
 test("已废弃的旧侧栏样式与注入函数已被彻底清理", () => {
-	const client = factories.get("@michengai/dsh-archive-manager")((id) => {
+	const client = factories.get("@local/dsh-archive-personal")((id) => {
 		if (statics[id]) return statics[id];
 		throw new Error(`缺少静态模块 ${id}`);
 	});
@@ -152,7 +153,7 @@ test("安装补丁不再禁用已消失的官方已归档设置页，也不关�
 	assert.doesNotMatch(patch, /id: workspace\s+disabled: true/);
 	assert.doesNotMatch(patch, /id: session-projection-cache\s+disabled: true/);
 	assert.doesNotMatch(patch, /id: archive-manager-host/);
-	assert.match(patch, /id: ui-workspace-archive-manager/);
+	assert.match(patch, /id: ui-workspace-archive-personal/);
 });
 
 for (const archiveFirst of [false, true]) test(`官方选择器和导航保持唯一，侧栏覆盖可恢复（归档先加载=${archiveFirst}）`, async () => {
@@ -307,7 +308,7 @@ for (const restore of [false, true]) {
         useMemo: fn => fn(),
         useEffect: () => {}
       };
-      const client = factories.get("@michengai/dsh-archive-manager")(name => name === "react" ? hooks : statics[name]);
+      const client = factories.get("@local/dsh-archive-personal")(name => name === "react" ? hooks : statics[name]);
       const calls = [];
       let finish;
       const opened = new Promise(resolve => { finish = resolve; });
@@ -348,7 +349,7 @@ test("归档 TAB 默认与切换、多项目选择、确认提交和状态刷新
   useRef: initial => { const i=cursor++; return values[i] ??= {current:initial}; },
   useMemo: fn => fn(), useEffect: () => {}
  };
- const client = factories.get("@michengai/dsh-archive-manager")(name => name === "react" ? hooks : statics[name]);
+ const client = factories.get("@local/dsh-archive-personal")(name => name === "react" ? hooks : statics[name]);
  const state = {items:[{workspaceId:"a",title:"项目 A",sessionIds:["one"]},{workspaceId:"b",title:"项目 B",sessionIds:["two"]}],archivedSessionIds:["old"]};
  const calls=[]; let failNext=true;
  const props = {sessionStore:source({byId:Object.fromEntries(["one","two","old"].map(id => [id,{id,title:id,updatedAt:1}]))}),workspaceStore:source(state),archivedSessionMetadata:async()=>({items:[]}),archiveSessions:async ids=>{calls.push(ids);if(failNext){failNext=false;throw new Error("写入失败");}state.archivedSessionIds=[...state.archivedSessionIds,...ids];return {archivedSessionIds:state.archivedSessionIds,archivedSessionIdsAdded:ids};},t:key=>key};
@@ -429,7 +430,7 @@ test("归档处理完成后不等列表刷新就关闭确认框", async () => {
 		useRef: initial => { const i = cursor++; return values[i] ??= { current: initial }; },
 		useMemo: fn => fn(), useEffect: () => {}
 	};
-	const client = factories.get("@michengai/dsh-archive-manager")(name => name === "react" ? hooks : statics[name]);
+	const client = factories.get("@local/dsh-archive-personal")(name => name === "react" ? hooks : statics[name]);
 	let releaseRefresh;
 	const props = {
 		sessionStore: source({ byId: { one: { id: "one", title: "one", updatedAt: 1 } } }),
@@ -471,9 +472,11 @@ test("整理页收藏、闲置预览、部分失败重试及撤回形成完整�
     useRef: initial => { const i = cursor++; return values[i] ??= { current: initial }; },
     useMemo: fn => fn(), useEffect: () => {}
   };
-  const client = factories.get("@michengai/dsh-archive-manager")(name => name === "react" ? hooks : statics[name]);
+  const client = factories.get("@local/dsh-archive-personal")(name => name === "react" ? hooks : statics[name]);
   const state = { items: [], archivedSessionIds: ["previous"] };
-  const sessionState = { byId: Object.fromEntries(["a", "b", "c", "protected", "previous"].map(id => [id, { id, title: id, updatedAt: 1 }])) };
+  let listScans = 0;
+  const rows = Object.fromEntries(["a", "b", "c", "protected", "previous"].map(id => [id, { id, title: id, updatedAt: 1 }]));
+  const sessionState = { byId: new Proxy(rows, { ownKeys(target) { listScans++; return Reflect.ownKeys(target); } }) };
   const favorites = new Set(["protected"]), calls = [];
   let failOnce = true;
   const favoriteSessions = async () => ({ favoriteSessionIds: [...favorites] });
@@ -494,6 +497,8 @@ test("整理页收藏、闲置预览、部分失败重试及撤回形成完整�
   render();
   await panel().props.onReload(); render();
   assert.equal(panel().props.ready, true);
+  assert.equal(panel().props.count, 0, "归档页不计算闲置候选");
+  assert.equal(listScans, 0, "已归档页按会话 ID 直接取摘要");
   const filter = nodes(tree).find(node => node.props.id === "dsham-favorite-filter");
   assert.deepEqual(filter.props.options.map(option => option.value), ["all", "favorites"]);
   const searchNodes = nodes(nodes(tree).find(node => node.props.className === "dsham_settingsSearch"));
@@ -513,7 +518,9 @@ test("整理页收藏、闲置预览、部分失败重试及撤回形成完整�
   assert.equal(groupToggle().props["aria-expanded"], false);
   groupToggle().props.onClick(); render();
   assert.equal(nodes(tree).filter(node => node.props?.className === "dsham_settingsRow").length, 1);
+  listScans = 0;
   tab("unarchived").props.onClick(); render();
+  assert.equal(listScans, 1, "未归档候选只遍历一次会话快照");
   assert.equal(panel().props.count, 3, "收藏不参与闲置归档");
   const rowActions = nodes(tree).find(node => node.props.className === "dsham_settingsActions").props.children;
   assert.deepEqual(rowActions.filter(Boolean).map(node => node.props.title), ["organizer.favorite", "archives.archiveSelected"]);
@@ -578,7 +585,7 @@ test("Issue88 built settings page detects after mount, connects rebuild/retry/re
     useMemo: fn => fn(),
     useEffect: (fn, deps) => { const i = cursor++; if (!values[i] || !deps || deps.some((v, n) => v !== values[i][n])) { values[i] = deps; effects.push(() => { cleanups[i]?.(); cleanups[i] = fn(); }); } }
   };
-  const client = factories.get("@michengai/dsh-archive-manager")(name => name === "react" ? hooks : statics[name]);
+  const client = factories.get("@local/dsh-archive-personal")(name => name === "react" ? hooks : statics[name]);
   const candidates = ['a', 'b'].map(sessionId => ({ sessionId, identity: sessionId }));
   let fail = true, refreshes = 0, diagnoses = 0; const calls = [];
   const props = { sessionStore: source({ byId: {} }), workspaceStore: source({ items: [], archivedSessionIds: [] }),
@@ -612,7 +619,7 @@ test("删除确认框显示失败原因、允许重试，并阻止重复提交",
     useRef: initial => { const i = cursor++; return values[i] ??= { current: initial }; },
     useMemo: fn => fn(), useEffect: () => {}
   };
-  const client = factories.get("@michengai/dsh-archive-manager")(name => name === "react" ? hooks : statics[name]);
+  const client = factories.get("@local/dsh-archive-personal")(name => name === "react" ? hooks : statics[name]);
   let calls = 0, rejectDelete, resolveDelete;
   const props = {
     sessionStore: source({ byId: { a: { id: "a", title: "a" } } }),
@@ -660,7 +667,7 @@ test("归档确认框挂在所属设置页内，普通独立弹窗仍回退到 b
     useRef: initial => { const i = cursor++; return values[i] ??= { current: initial }; },
     useMemo: fn => fn(), useEffect: () => {}, useCallback: fn => fn,
   };
-  const client = factories.get("@michengai/dsh-archive-manager")(name => name === "react" ? hooks : statics[name]);
+  const client = factories.get("@local/dsh-archive-personal")(name => name === "react" ? hooks : statics[name]);
   const tree = client.__test.ArchivedSessionsSection({ sessionStore: source({ byId: {} }), workspaceStore: source({ items: [], archivedSessionIds: [] }), archivedSessionMetadata: async () => ({ items: [] }), t: key => key });
   const nodes = node => Array.isArray(node) ? node.flatMap(nodes) : node?.props ? [node, ...nodes(node.props.children)] : [];
   const modal = nodes(tree).find(node => node.type?.name === "SettingsModal");
@@ -677,7 +684,7 @@ test("归档确认框挂在所属设置页内，普通独立弹窗仍回退到 b
 test("归档发现入口提供组合日期筛选及只读预览", async () => {
   const values = []; let cursor = 0;
   const hooks = { ...statics.react, useSyncExternalStore: (_s, get) => get(), useState: initial => { const i = cursor++; if (!(i in values)) values[i] = typeof initial === "function" ? initial() : initial; return [values[i], next => { values[i] = typeof next === "function" ? next(values[i]) : next; }]; }, useRef: initial => { const i = cursor++; return values[i] ??= { current: initial }; }, useMemo: fn => fn(), useEffect: () => {} };
-  const client = factories.get("@michengai/dsh-archive-manager")(name => name === "react" ? hooks : statics[name]);
+  const client = factories.get("@local/dsh-archive-personal")(name => name === "react" ? hooks : statics[name]);
   const props = { sessionStore: source({ byId: { a: { id: "a", title: "九月", updatedAt: new Date(2026, 8, 20).getTime() }, b: { id: "b", title: "八月", updatedAt: new Date(2026, 7, 20).getTime() } } }), workspaceStore: source({ items: [], archivedSessionIds: ["a", "b"] }), archivedSessionMetadata: async () => ({ items: [] }), previewArchivedSession: async () => ({}), searchArchivedContent: async () => ({ items: [], failures: [] }), t: (key, args) => key === "archives.sessionCount" ? String(args.n) : key };
   const nodes = node => Array.isArray(node) ? node.flatMap(nodes) : node?.props ? [node, ...nodes(node.props.children)] : [];
   const render = () => { cursor = 0; return client.__test.ArchivedSessionsSection(props); };
@@ -731,7 +738,7 @@ test("批量删除进行中不再重读剩余会话的详情和创建时间", as
       if (changed) effects.push(() => { previous?.cleanup?.(); const cleanup = fn(); slots[i] = { deps, cleanup: typeof cleanup === "function" ? cleanup : undefined }; });
     }
   };
-  const client = factories.get("@michengai/dsh-archive-manager")(name => name === "react" ? hooks : statics[name]);
+  const client = factories.get("@local/dsh-archive-personal")(name => name === "react" ? hooks : statics[name]);
   const ids = ["a", "b", "c"];
   const state = { items: [], archivedSessionIds: [...ids] };
   const sessionState = { byId: Object.fromEntries(ids.map(id => [id, { id, title: id, updatedAt: 1 }])) };

@@ -1,7 +1,7 @@
 {
-  "name": "@michengai/dsh-archive-manager",
-  "version": "1.4.1",
-  "description": "归档、恢复、收藏和永久删除会话，并诊断损坏的会话日志。 · Archive, restore, favorite, and permanently delete sessions, and diagnose damaged session logs.",
+  "name": "@local/dsh-archive-personal",
+  "version": "0.1.0",
+  "description": "DSH 个人归档：检索、预览、收藏、批量归档与恢复。",
   "type": "module",
   "packageManager": "pnpm@11.22.0",
   "engines": {
@@ -21,7 +21,7 @@
   },
   "files": [
     "lib",
-    "assets",
+    "assets/icon.svg",
     "locale",
     "cordis.patch.yml",
     "README.md",
@@ -35,7 +35,8 @@
     "README.zh-CN.md",
     "LICENSE",
     "CHANGELOG.md",
-    "CHANGELOG.zh-CN.md"
+    "CHANGELOG.zh-CN.md",
+    "NOTICE"
   ],
   "scripts": {
     "build": "pnpm typecheck && node scripts/build.mjs && node scripts/check-package.mjs",
@@ -48,7 +49,8 @@
     "release:preflight": "pwsh -NoProfile -File scripts/release-preflight.ps1",
     "prepublishOnly": "pnpm verify",
     "prepack": "pnpm build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "bench:search": "node scripts/bench-search.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.1 <5.0.0",
@@ -113,7 +115,7 @@
     "zustand": "4.4.7"
   },
   "license": "Apache-2.0",
-  "author": "MichengAI",
+  "author": "Local",
   "dsh": {
     "manifestVersion": 1,
     "bundle": {
@@ -131,14 +133,6 @@
       "platform": "web"
     }
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/MichengAI/dsh-archive-manager.git"
-  },
-  "homepage": "https://github.com/MichengAI/dsh-archive-manager#readme",
-  "bugs": {
-    "url": "https://github.com/MichengAI/dsh-archive-manager/issues"
-  },
   "keywords": [
     "deepseek",
     "dsh",
@@ -154,9 +148,14 @@
     "nodejs",
     "esm"
   ],
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
-  },
-  "icon": "assets/icon.svg"
+  "icon": "assets/icon.svg",
+  "private": true,
+  "contributors": [
+    "MichengAI (upstream Archive Manager)"
+  ],
+  "upstream": {
+    "repository": "https://github.com/MichengAI/dsh-archive-manager",
+    "version": "1.4.1",
+    "commit": "4ff94c44c6bcee5585f0633d873a6f2e3a261c0b"
+  }
 }

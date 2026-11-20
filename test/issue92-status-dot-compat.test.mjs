@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -45,7 +46,7 @@ globalThis.MutationObserver = class { observe() {} disconnect() {} };
 const factories = new Map();
 window.__ModuleLoader__ = { load: (handoff) => { factories.set(handoff.id, handoff.factory); } };
 await import(pathToFileURL(CLIENT_BUNDLE).href);
-const bundle = factories.get('@michengai/dsh-archive-manager')((spec) => {
+const bundle = factories.get('@local/dsh-archive-personal')((spec) => {
   if (Object.hasOwn(statics, spec)) return statics[spec];
   throw new Error(`smoke require miss: ${spec}`);
 }, { exports: {} }, {});

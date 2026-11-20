@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import * as React from "react";
 import { IconArchiveOutlineMedium, SegmentedControl } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { ClientContext } from "./client-compat.js";
@@ -6,7 +7,7 @@ import type { EntryLocation, FavoriteStarMode } from "./plugin-settings.js";
 
 const h = React.createElement;
 
-export const BUNDLE_KEY = "@michengai/dsh-archive-manager";
+export const BUNDLE_KEY = "@local/dsh-archive-personal";
 export const SIDEBAR_PANEL_ID = "archived-sessions";
 export const SIDEBAR_PANEL_ORDER = 4;
 

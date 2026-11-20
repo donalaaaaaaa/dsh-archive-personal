@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { authorizeExplorerPath } from "../src/explorer-path-policy.js";
@@ -73,7 +74,7 @@ test("工作区在资源管理器中打开：优先调用原生模块，否则�
 
 test("open-in-explorer HTTP 端点：拒绝未信任请求、拒绝非法路径、放行合法工作区路径", async () => {
 	const { registerSettingsRoutes, OPEN_IN_EXPLORER_ENDPOINT } = await import("../src/index.js");
-	assert.equal(OPEN_IN_EXPLORER_ENDPOINT, "/api/michengai/dsh-archive-manager/open-in-explorer");
+	assert.equal(OPEN_IN_EXPLORER_ENDPOINT, "/api/local/dsh-archive-personal/open-in-explorer");
 
 	let registeredRoute = null;
 	const mockWebServer = {
@@ -96,7 +97,7 @@ test("open-in-explorer HTTP 端点：拒绝未信任请求、拒绝非法路径�
 
 	const dispose = registerSettingsRoutes(ctx, false);
 	assert.ok(registeredRoute);
-	assert.equal(registeredRoute.path, "/api/michengai/dsh-archive-manager/open-in-explorer");
+	assert.equal(registeredRoute.path, "/api/local/dsh-archive-personal/open-in-explorer");
 
 	// 1. 模拟非同源请求 -> 403
 	let status = 0;
@@ -119,7 +120,7 @@ test("open-in-explorer HTTP 端点：拒绝未信任请求、拒绝非法路径�
 		stream.method = "POST";
 		stream.headers = {
 			host: "localhost",
-			"x-michengai-archive-settings": "1",
+			"x-local-archive-settings": "1",
 			"sec-fetch-site": "same-origin",
 		};
 		stream.socket = { remoteAddress: "127.0.0.1" };

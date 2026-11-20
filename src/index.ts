@@ -1,8 +1,9 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Context } from "@deepseek-ai/cordis";
 //#region lib/types/index.js
 /**
- * @michengai/dsh-archive-manager 根宿主入口。
+ * @local/dsh-archive-personal 根宿主入口。
  *
  * 发布包是单个 DSH 插件。诊断与物理删除都由这一条服务行安装，
  * 不再另插一条可以单独停用的 host 行。浏览器端由 package.json 的
@@ -19,11 +20,11 @@ export interface PluginConfig {}
 
 const inject = ["webServer", ...hostInject];
 
-const SIDEBAR_ENTRY_ENDPOINT = "/api/michengai/dsh-archive-manager/sidebar-entry";
-const SIDEBAR_FAVORITE_STAR_ENDPOINT = "/api/michengai/dsh-archive-manager/sidebar-favorite-star";
-const OPEN_IN_EXPLORER_ENDPOINT = "/api/michengai/dsh-archive-manager/open-in-explorer";
+const SIDEBAR_ENTRY_ENDPOINT = "/api/local/dsh-archive-personal/sidebar-entry";
+const SIDEBAR_FAVORITE_STAR_ENDPOINT = "/api/local/dsh-archive-personal/sidebar-favorite-star";
+const OPEN_IN_EXPLORER_ENDPOINT = "/api/local/dsh-archive-personal/open-in-explorer";
 
-const TRUSTED_MUTATION_HEADER = "x-michengai-archive-settings";
+const TRUSTED_MUTATION_HEADER = "x-local-archive-settings";
 
 function header(request: IncomingMessage, name: string): string | undefined {
 	const value = request.headers?.[name];

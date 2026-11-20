@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 // 移动会话二级子菜单（MoveSubmenu）行为级测试。
 //
 // 目标：证明二级菜单的容器与行都走宿主原语（MenuSurface / MenuItemButton），
@@ -101,7 +102,7 @@ function loadWithPrimitives({ withMenuItemButton = true, withSurface = true } = 
 			}, props.children);
 		};
 	}
-	const bundle = materialize("@michengai/dsh-archive-manager", {
+	const bundle = materialize("@local/dsh-archive-personal", {
 		staticModules: {
 			...statics,
 			"@deepseek-ai/dsh-client-store": { defineStore },

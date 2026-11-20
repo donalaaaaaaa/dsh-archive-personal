@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -81,7 +82,7 @@ test('入口位置配置（三合一）：设置方法、持久化与 HTTP API',
     }
 
     const dispose = await applyPlugin(serverCtx)
-    assert.ok(exactRoutes.has('/api/michengai/dsh-archive-manager/sidebar-entry'), 'sidebar-entry 路由必须成功注册')
+    assert.ok(exactRoutes.has('/api/local/dsh-archive-personal/sidebar-entry'), 'sidebar-entry 路由必须成功注册')
 
     const server = createServer((req, res) => {
       const url = new URL(req.url, 'http://127.0.0.1')
@@ -98,8 +99,8 @@ test('入口位置配置（三合一）：设置方法、持久化与 HTTP API',
         resolve(addr && typeof addr === 'object' ? addr.port : 0)
       })
     })
-    const baseUrl = `http://127.0.0.1:${port}/api/michengai/dsh-archive-manager/sidebar-entry`
-    const headers = { 'content-type': 'application/json', 'x-michengai-archive-settings': '1' }
+    const baseUrl = `http://127.0.0.1:${port}/api/local/dsh-archive-personal/sidebar-entry`
+    const headers = { 'content-type': 'application/json', 'x-local-archive-settings': '1' }
 
     try {
       // 跨站或无守卫头被拒绝（403）
@@ -281,7 +282,7 @@ test('客户端侧边栏入口与 bundle.config 开关槽位生命周期', async
   assert.ok(slotInjections.has('plugins.bundle.config'), '必须监听 plugins.bundle.config 槽位')
   slotInjections.get('plugins.bundle.config')()
   assert.ok(slotRegistrations.has('plugins.bundle.config'), '注册 plugins.bundle.config 槽位')
-  assert.equal(slotRegistrations.get('plugins.bundle.config').meta.key, '@michengai/dsh-archive-manager')
+  assert.equal(slotRegistrations.get('plugins.bundle.config').meta.key, '@local/dsh-archive-personal')
 
   // 1. 开启侧边栏入口
   await controller.setEnabled(true)

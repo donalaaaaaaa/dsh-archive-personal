@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -21,7 +22,7 @@ test("插件列表元信息与 Codex UI 一样从 locale 导出", async () => {
 	};
 
 	for (const file of ["zh.json", "en.json", "ja.json", "es.json", "fr.json", "de.json", "ru.json", "pt.json"]) {
-		const title = "Archive Manager";
+		const title = file === "zh.json" ? "个人归档" : "Personal Archive";
 		const locale = JSON.parse(await readFile(new URL(`../locale/${file}`, import.meta.url), "utf8"));
 		assert.equal(locale.meta.title, title);
 		assert.equal(typeof locale.meta.description, "string");

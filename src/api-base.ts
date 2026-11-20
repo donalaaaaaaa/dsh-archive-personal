@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 /**
  * API 基址解析：把插件自己的根绝对路径端点解析到页面实际所在的 base 之下。
  *
@@ -35,7 +36,7 @@ function pageBaseHref(): string | undefined {
 /**
  * 解析插件端点 URL。
  *
- * @param path 端点路径，通常是 "/api/michengai/dsh-archive-manager/xxx" 这类根绝对路径。
+ * @param path 端点路径，通常是 "/api/local/dsh-archive-personal/xxx" 这类根绝对路径。
  * @returns 基于页面 base 的绝对 URL；相对路径、完整 URL、协议相对 URL、无 document
  *          或 base 非法时原样返回，保证非浏览器环境与测试夹具行为不变。
  */

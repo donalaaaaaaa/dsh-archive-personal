@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -59,7 +60,7 @@ function materialize(id, options = {}) {
 	return factory(require, module, module.exports) ?? module.exports;
 }
 
-const bundle = materialize("@michengai/dsh-archive-manager", {
+const bundle = materialize("@local/dsh-archive-personal", {
 	staticModules: {
 		...statics,
 		"@deepseek-ai/dsh-client-store": { defineStore }

@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 // dsh-archive-manager host self-tests (node:test).
 //
 // Tests exercise the generated publish artifacts in lib with installed dependencies.
@@ -581,6 +582,26 @@ test("archivedSessionMetadata keeps unreadable archives when the transcript stil
 		[s1, s2],
 		"a list/header miss must not persist-drop an archive whose file still exists",
 	);
+});
+
+test("an empty archive opens without listing stored session headers", async () => {
+	const env = buildRoot({ headers: [header(s1, cwdA)], archived: [] });
+	const registry = await mountWorkspaceRegistry(env);
+	let reads = 0;
+	env.persistence.list = async () => { reads++; return []; };
+	assert.deepEqual(await registry.archivedSessionMetadata(), { items: [] });
+	assert.equal(reads, 0);
+});
+
+test("archive pruning retains markers when the physical storage root cannot be inspected", async () => {
+	const env = buildRoot({ headers: [header(s1, cwdA)], archived: [s1] });
+	const registry = await mountWorkspaceRegistry(env);
+	env.persistence.headers = [];
+	env.persistence.stat = async () => undefined;
+	// A regular file used as a root consistently simulates a storage scan failure on Windows and Linux.
+	env.persistence.root = env.located.get(s1);
+	assert.deepEqual(await registry.pruneUnknownArchivedSessionIds(), [s1]);
+	assert.deepEqual(env.global.archivedSessionIds, [s1]);
 });
 
 test("archivedSessionMetadata lists stored headers once while pruning unknowns", async () => {

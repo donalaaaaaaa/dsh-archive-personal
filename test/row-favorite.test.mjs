@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 // 主界面收藏星标：共享存储的读取/写入/回滚，以及它注册在哪些宿主插槽上。
 //
 // 星标本身是 DOM 注入（容器紧跟前导格，CSS 控制只在已收藏或悬停时出现），这里只测
@@ -56,7 +57,7 @@ globalThis.dispatchEvent = () => true;
 const factories = new Map();
 window.__ModuleLoader__ = { load: (handoff) => { factories.set(handoff.id, handoff.factory); } };
 await import(pathToFileURL(CLIENT_BUNDLE).href);
-const bundle = factories.get("@michengai/dsh-archive-manager")((spec) => {
+const bundle = factories.get("@local/dsh-archive-personal")((spec) => {
 	if (Object.hasOwn(statics, spec)) return statics[spec];
 	throw new Error(`smoke require miss: ${spec}`);
 }, { exports: {} }, {});

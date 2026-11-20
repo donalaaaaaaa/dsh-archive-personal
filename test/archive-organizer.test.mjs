@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { idleArchiveCandidate, runSessionBatch, favoriteInputSchema, favoriteStateSchema, createSessionOrganizer } from "../src/archive-organizer.ts";
@@ -77,4 +78,43 @@ test("真实批量适配重查收藏与活动状态，并只撤回本批新增�
   await organize("undo", result.succeeded);
   assert.deepEqual(state.archivedSessionIds, ["existing"]);
   assert.deepEqual(calls, ["a"]);
+});
+
+test("闲置批量在查询收藏前跳过本地已知的受保护会话", async () => {
+  const ids = Array.from({ length: 128 }, (_, index) => `running-${index}`);
+  const byId = Object.fromEntries(ids.map(id => [id, { id, updatedAt: 1, running: true }]));
+  byId.idle = { id: "idle", updatedAt: 1 };
+  const state = { archivedSessionIds: [] };
+  let favoriteReads = 0;
+  const organize = createSessionOrganizer({
+    workspaces: { getSnapshot: () => state }, sessions: { getSnapshot: () => ({ byId }) },
+    archive: async id => { state.archivedSessionIds.push(id); },
+    getFavorites: async () => { favoriteReads++; return { favoriteSessionIds: [] }; },
+    currentSessionId: () => undefined
+  });
+  const result = await organize("archive", [...ids, "idle"], { idleDays: 30 });
+  assert.deepEqual(result.succeeded, ["idle"]);
+  assert.deepEqual(result.skipped, ids);
+  assert.equal(favoriteReads, 1);
+});
+
+test("收藏查询期间外部归档或会话开始运行时跳过，并从撤回集合排除", async () => {
+  const state = { archivedSessionIds: [] };
+  const byId = { external: { id: "external", updatedAt: 1 }, started: { id: "started", updatedAt: 1 } };
+  const calls = [];
+  let reads = 0;
+  const organize = createSessionOrganizer({
+    workspaces: { getSnapshot: () => state }, sessions: { getSnapshot: () => ({ byId }) },
+    archive: async id => { calls.push(id); if (!state.archivedSessionIds.includes(id)) state.archivedSessionIds.push(id); },
+    getFavorites: async () => {
+      if (++reads === 1) state.archivedSessionIds.push("external");
+      else byId.started.running = true;
+      return { favoriteSessionIds: [] };
+    },
+    currentSessionId: () => undefined
+  });
+  const result = await organize("archive", ["external", "started"], { idleDays: 30 });
+  assert.deepEqual(result.succeeded, []);
+  assert.deepEqual(result.skipped, ["external", "started"]);
+  assert.deepEqual(calls, []);
 });

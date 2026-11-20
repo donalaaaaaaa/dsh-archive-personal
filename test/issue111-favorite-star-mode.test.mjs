@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -101,8 +102,8 @@ test('Issue 111: HTTP API 支持 mode（all / favorites / none）与布尔值兼
       resolve(addr && typeof addr === 'object' ? addr.port : 0)
     })
   })
-  const baseUrl = `http://127.0.0.1:${port}/api/michengai/dsh-archive-manager/sidebar-favorite-star`
-  const headers = { 'content-type': 'application/json', 'x-michengai-archive-settings': '1' }
+  const baseUrl = `http://127.0.0.1:${port}/api/local/dsh-archive-personal/sidebar-favorite-star`
+  const headers = { 'content-type': 'application/json', 'x-local-archive-settings': '1' }
 
   try {
     // 1. GET 初始返回 mode: 'all', enabled: true

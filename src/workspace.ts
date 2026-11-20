@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import type { Context } from "@deepseek-ai/cordis";
 import { confirmColdCacheWrite } from "./cache-rebuild.js";
 import { cacheIdentity, cacheRebuildInput, cacheRebuildInvocations } from "./cache-rebuild-contract.js";
@@ -335,7 +336,7 @@ const ARCHIVE_MANAGER_INVOCATIONS = [
 	...favoriteInvocations(),
 	...discoveryInvocations(),
 	{
-		id: "@michengai/dsh-archive-manager#workspaceRegistry/unarchiveSession",
+		id: "@local/dsh-archive-personal#workspaceRegistry/unarchiveSession",
 		service: "workspaceRegistry",
 		namespace: "workspaceRegistry",
 		method: "unarchiveSession",
@@ -348,15 +349,15 @@ const ARCHIVE_MANAGER_INVOCATIONS = [
 				codec: strictCodec("@deepseek-ai/dsh-session/types#SessionId", sessionIdSchema),
 			},
 		],
-		result: strictCodec("@michengai/dsh-archive-manager/types#ArchivedSessionIds", archivedSetSchema),
+		result: strictCodec("@local/dsh-archive-personal/types#ArchivedSessionIds", archivedSetSchema),
 		sourceLocation: {
-			file: "@michengai/dsh-archive-manager/lib/workspace.js",
+			file: "@local/dsh-archive-personal/lib/workspace.js",
 			line: 1,
 			column: 1,
 		},
 	},
 	{
-		id: "@michengai/dsh-archive-manager#workspaceRegistry/deleteSession",
+		id: "@local/dsh-archive-personal#workspaceRegistry/deleteSession",
 		service: "workspaceRegistry",
 		namespace: "workspaceRegistry",
 		method: "deleteSession",
@@ -369,15 +370,15 @@ const ARCHIVE_MANAGER_INVOCATIONS = [
 				codec: strictCodec("@deepseek-ai/dsh-session/types#SessionId", sessionIdSchema),
 			},
 		],
-		result: strictCodec("@michengai/dsh-archive-manager/types#Deleted", deletedSchema),
+		result: strictCodec("@local/dsh-archive-personal/types#Deleted", deletedSchema),
 		sourceLocation: {
-			file: "@michengai/dsh-archive-manager/lib/workspace.js",
+			file: "@local/dsh-archive-personal/lib/workspace.js",
 			line: 1,
 			column: 1,
 		},
 	},
 	{
-		id: "@michengai/dsh-archive-manager#workspaceRegistry/deleteArchivedSessions",
+		id: "@local/dsh-archive-personal#workspaceRegistry/deleteArchivedSessions",
 		service: "workspaceRegistry",
 		namespace: "workspaceRegistry",
 		method: "deleteArchivedSessions",
@@ -387,46 +388,46 @@ const ARCHIVE_MANAGER_INVOCATIONS = [
 				name: "target",
 				wire: "target",
 				source: "json",
-				codec: strictCodec("@michengai/dsh-archive-manager/types#ArchivedBatchTarget", archivedBatchTargetSchema),
+				codec: strictCodec("@local/dsh-archive-personal/types#ArchivedBatchTarget", archivedBatchTargetSchema),
 			},
 		],
-		result: strictCodec("@michengai/dsh-archive-manager/types#DeletedBatch", deletedBatchSchema),
+		result: strictCodec("@local/dsh-archive-personal/types#DeletedBatch", deletedBatchSchema),
 		sourceLocation: {
-			file: "@michengai/dsh-archive-manager/lib/workspace.js",
+			file: "@local/dsh-archive-personal/lib/workspace.js",
 			line: 1,
 			column: 1,
 		},
 	},
 	{
-		id: "@michengai/dsh-archive-manager#workspaceRegistry/archivedSessionMetadata",
+		id: "@local/dsh-archive-personal#workspaceRegistry/archivedSessionMetadata",
 		service: "workspaceRegistry",
 		namespace: "workspaceRegistry",
 		method: "archivedSessionMetadata",
 		invocation: { kind: "direct" },
 		parameters: [],
-		result: strictCodec("@michengai/dsh-archive-manager/types#ArchivedSessionMetadata", archivedSessionMetadataSchema),
+		result: strictCodec("@local/dsh-archive-personal/types#ArchivedSessionMetadata", archivedSessionMetadataSchema),
 		sourceLocation: {
-			file: "@michengai/dsh-archive-manager/lib/workspace.js",
+			file: "@local/dsh-archive-personal/lib/workspace.js",
 			line: 1,
 			column: 1,
 		},
 	},
 	{
-		id: "@michengai/dsh-archive-manager#workspaceRegistry/diagnoseOrphanSubagents",
+		id: "@local/dsh-archive-personal#workspaceRegistry/diagnoseOrphanSubagents",
 		service: "workspaceRegistry",
 		namespace: "workspaceRegistry",
 		method: "diagnoseOrphanSubagents",
 		invocation: { kind: "direct" },
 		parameters: [],
-		result: strictCodec("@michengai/dsh-archive-manager/types#OrphanSubagentDiagnosis", orphanDiagnosisSchema),
+		result: strictCodec("@local/dsh-archive-personal/types#OrphanSubagentDiagnosis", orphanDiagnosisSchema),
 		sourceLocation: {
-			file: "@michengai/dsh-archive-manager/lib/workspace.js",
+			file: "@local/dsh-archive-personal/lib/workspace.js",
 			line: 1,
 			column: 1,
 		},
 	},
 	{
-		id: "@michengai/dsh-archive-manager#workspaceRegistry/cleanOrphanSubagents",
+		id: "@local/dsh-archive-personal#workspaceRegistry/cleanOrphanSubagents",
 		service: "workspaceRegistry",
 		namespace: "workspaceRegistry",
 		method: "cleanOrphanSubagents",
@@ -437,7 +438,7 @@ const ARCHIVE_MANAGER_INVOCATIONS = [
 				wire: "target",
 				source: "json",
 				acceptsUndefined: true,
-				codec: strictCodec("@michengai/dsh-archive-manager/types#CleanOrphanTarget", {
+				codec: strictCodec("@local/dsh-archive-personal/types#CleanOrphanTarget", {
 					parse(v: unknown) {
 						if (v === undefined || v === null) return {};
 						const val = record(v);
@@ -450,15 +451,15 @@ const ARCHIVE_MANAGER_INVOCATIONS = [
 				}),
 			},
 		],
-		result: strictCodec("@michengai/dsh-archive-manager/types#CleanOrphanResult", orphanCleanResultSchema),
+		result: strictCodec("@local/dsh-archive-personal/types#CleanOrphanResult", orphanCleanResultSchema),
 		sourceLocation: {
-			file: "@michengai/dsh-archive-manager/lib/workspace.js",
+			file: "@local/dsh-archive-personal/lib/workspace.js",
 			line: 1,
 			column: 1,
 		},
 	},
 	{
-		id: "@michengai/dsh-archive-manager#workspaceRegistry/moveSessionToWorkspace",
+		id: "@local/dsh-archive-personal#workspaceRegistry/moveSessionToWorkspace",
 		service: "workspaceRegistry",
 		namespace: "workspaceRegistry",
 		method: "moveSessionToWorkspace",
@@ -468,19 +469,19 @@ const ARCHIVE_MANAGER_INVOCATIONS = [
 				name: "input",
 				wire: "input",
 				source: "json",
-				codec: strictCodec("@michengai/dsh-archive-manager/types#SessionMoveInput", sessionMoveInputSchema),
+				codec: strictCodec("@local/dsh-archive-personal/types#SessionMoveInput", sessionMoveInputSchema),
 			},
 		],
-		result: strictCodec("@michengai/dsh-archive-manager/types#SessionMoveResult", sessionMoveResultSchema),
+		result: strictCodec("@local/dsh-archive-personal/types#SessionMoveResult", sessionMoveResultSchema),
 		sourceLocation: {
-			file: "@michengai/dsh-archive-manager/lib/workspace.js",
+			file: "@local/dsh-archive-personal/lib/workspace.js",
 			line: 1,
 			column: 1,
 		},
 	},
 ];
 const ARCHIVE_MANAGER_TYPERT = {
-	package: "@michengai/dsh-archive-manager",
+	package: "@local/dsh-archive-personal",
 	face: "host",
 	schemas: [],
 	model: { services: [], events: [], objects: [] },
@@ -656,13 +657,17 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 			try {
 				const encode = (text: string) => text.replace(/[^A-Za-z0-9._-]/g, (ch) => `~${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`);
 				const segment = sessionId === "." ? "~002E" : sessionId === ".." ? "~002E~002E" : encode(sessionId);
-				const projects = await readdir(root);
+				const projects = await readdir(root, { withFileTypes: true });
 				for (const proj of projects) {
-					if (await pathExists(join(root, proj, segment))) {
+					if (!proj.isDirectory() && !proj.isSymbolicLink()) continue;
+					if (await pathExists(join(root, proj.name, segment))) {
 						return false;
 					}
 				}
-			} catch {}
+			} catch (error) {
+				// A failed storage scan cannot confirm loss of a session or its archive marker.
+				if (errorCode(error) !== "ENOENT") return false;
+			}
 		}
 
 		// 3. 通用兜底：stat
@@ -683,6 +688,7 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 	async pruneUnknownArchivedSessionIds() {
 		return this.enqueueOperation(async () => {
 			const state = this.requireState();
+			if (state.archivedSessionIds.length === 0) return [];
 			const listed = new Set();
 			for (const item of await this.listStoredHeaders()) {
 				const header = item.header ?? item;

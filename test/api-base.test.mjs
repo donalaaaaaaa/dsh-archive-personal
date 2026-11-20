@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 // dsh-archive-manager API 基址解析测试（零第三方依赖）
 // 背景：页面可能挂在带路径前缀的反向代理下（如 https://host/app/dsh/）。
 // 根绝对路径 "/api/..." 会被浏览器解析到站点根、丢掉代理前缀，网关返回 HTML 404，
@@ -23,8 +24,8 @@ function withBase(baseURI, run) {
 test('直连部署保持根路径原始绝对 URL', () => {
   withBase('http://127.0.0.1:28000/', () => {
     assert.equal(
-      resolveApiUrl('/api/michengai/dsh-archive-manager/sidebar-entry'),
-      'http://127.0.0.1:28000/api/michengai/dsh-archive-manager/sidebar-entry',
+      resolveApiUrl('/api/local/dsh-archive-personal/sidebar-entry'),
+      'http://127.0.0.1:28000/api/local/dsh-archive-personal/sidebar-entry',
       'root deployment keeps the original absolute URL',
     )
   })
@@ -33,8 +34,8 @@ test('直连部署保持根路径原始绝对 URL', () => {
 test('带前缀的反向代理保留完整路径前缀', () => {
   withBase('https://nas.example.com/app/dsh/', () => {
     assert.equal(
-      resolveApiUrl('/api/michengai/dsh-archive-manager/sidebar-entry'),
-      'https://nas.example.com/app/dsh/api/michengai/dsh-archive-manager/sidebar-entry',
+      resolveApiUrl('/api/local/dsh-archive-personal/sidebar-entry'),
+      'https://nas.example.com/app/dsh/api/local/dsh-archive-personal/sidebar-entry',
       'prefix proxy keeps the path prefix',
     )
   })
@@ -43,8 +44,8 @@ test('带前缀的反向代理保留完整路径前缀', () => {
 test('页面地址不带结尾斜杠时也能保留完整前缀', () => {
   withBase('https://nas.example.com/app/dsh', () => {
     assert.equal(
-      resolveApiUrl('/api/michengai/dsh-archive-manager/sidebar-entry'),
-      'https://nas.example.com/app/dsh/api/michengai/dsh-archive-manager/sidebar-entry',
+      resolveApiUrl('/api/local/dsh-archive-personal/sidebar-entry'),
+      'https://nas.example.com/app/dsh/api/local/dsh-archive-personal/sidebar-entry',
       'prefix without trailing slash keeps the full prefix',
     )
   })
@@ -53,8 +54,8 @@ test('页面地址不带结尾斜杠时也能保留完整前缀', () => {
 test('页面地址以 index.html 结尾时截断保留目录前缀', () => {
   withBase('https://nas.example.com/app/dsh/index.html', () => {
     assert.equal(
-      resolveApiUrl('/api/michengai/dsh-archive-manager/sidebar-entry'),
-      'https://nas.example.com/app/dsh/api/michengai/dsh-archive-manager/sidebar-entry',
+      resolveApiUrl('/api/local/dsh-archive-personal/sidebar-entry'),
+      'https://nas.example.com/app/dsh/api/local/dsh-archive-personal/sidebar-entry',
       'baseURI with index.html strips filename and keeps directory prefix',
     )
   })
@@ -63,8 +64,8 @@ test('页面地址以 index.html 结尾时截断保留目录前缀', () => {
 test('页面地址目录名包含点且无尾斜杠时完整保留目录前缀', () => {
   withBase('https://host/dsh-0.2.1', () => {
     assert.equal(
-      resolveApiUrl('/api/michengai/dsh-archive-manager/sidebar-entry'),
-      'https://host/dsh-0.2.1/api/michengai/dsh-archive-manager/sidebar-entry',
+      resolveApiUrl('/api/local/dsh-archive-personal/sidebar-entry'),
+      'https://host/dsh-0.2.1/api/local/dsh-archive-personal/sidebar-entry',
       'directory name containing dots is not mistaken for a file',
     )
   })
@@ -85,15 +86,15 @@ test('非根绝对路径原样返回', () => {
 test('无 document 或非法 base 时安全回退', () => {
   withBase(undefined, () => {
     assert.equal(
-      resolveApiUrl('/api/michengai/dsh-archive-manager/sidebar-entry'),
-      '/api/michengai/dsh-archive-manager/sidebar-entry',
+      resolveApiUrl('/api/local/dsh-archive-personal/sidebar-entry'),
+      '/api/local/dsh-archive-personal/sidebar-entry',
       'no document falls back to the literal path',
     )
   })
   withBase('not a url', () => {
     assert.equal(
-      resolveApiUrl('/api/michengai/dsh-archive-manager/sidebar-entry'),
-      '/api/michengai/dsh-archive-manager/sidebar-entry',
+      resolveApiUrl('/api/local/dsh-archive-personal/sidebar-entry'),
+      '/api/local/dsh-archive-personal/sidebar-entry',
       'invalid base falls back to the literal path',
     )
   })

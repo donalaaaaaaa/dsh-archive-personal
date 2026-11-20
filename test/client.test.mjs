@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 // dsh-archive-manager client bundle self-tests (node:test).
 //
 // 使用当前 DSH 的 client-store 实例化已归档会话管理客户端 bundle。其余 static module table
@@ -91,7 +92,7 @@ const PACKAGE_MANIFEST = JSON.parse(await readFile(fileURLToPath(new URL("../pac
 
 await loadBundle(CLIENT_BUNDLE);
 const alphaRequests = [];
-const bundle = materialize("@michengai/dsh-archive-manager", {
+const bundle = materialize("@local/dsh-archive-personal", {
 	requests: alphaRequests,
 	staticModules: {
 		...statics,
@@ -193,6 +194,28 @@ test("设置页批量恢复串行调用官方 unarchiveSession", async () => {
 	assert.deepEqual(calls, ["s1", "s3"]);
 	assert.deepEqual(result.unarchivedSessionIds, ["s1", "s3"]);
 	assert.deepEqual(result.archivedSessionIds, ["s2"]);
+});
+
+test("批量归档与恢复只报告本次成功请求涉及的会话", async () => {
+	let archived = ["prior"];
+	const workspaces = {
+		list: { getSnapshot: () => ({ archivedSessionIds: archived }) },
+		async archiveSession(id) { if (id === "failed") throw Error("refused"); archived.push(id); },
+		async unarchiveSession(id) { if (id === "failed") throw Error("refused"); archived = archived.filter(value => value !== id); }
+	};
+	// 模拟其他客户端在本批次刷新期间提交独立变更，其中包含本批失败项。
+	const added = await t.archiveSessionsViaOfficial(workspaces, ["selected", "failed"], async () => {
+		archived.push("elsewhere", "failed");
+	});
+	assert.deepEqual(added.archivedSessionIds, ["prior", "selected", "elsewhere", "failed"]);
+	assert.deepEqual(added.archivedSessionIdsAdded, ["selected"]);
+	assert.deepEqual(added.failures, [{ sessionId: "failed", message: "refused" }]);
+	const restored = await t.unarchiveSessionsViaOfficial(workspaces, ["selected", "failed"], async () => {
+		archived = ["prior"];
+	});
+	assert.deepEqual(restored.archivedSessionIds, ["prior"]);
+	assert.deepEqual(restored.unarchivedSessionIds, ["selected"]);
+	assert.deepEqual(restored.failures, [{ sessionId: "failed", message: "refused" }]);
 });
 
 test("restore requires the official unarchiveSession", async () => {
@@ -438,15 +461,15 @@ test("legacy forked row stylesheet is completely removed from source and build",
 	};
 	document.head.appendChild = (tag) => { injected.push(tag.dataset.pluginCss); };
 	try {
-		materialize("@michengai/dsh-archive-manager", { staticModules: { ...statics, "@deepseek-ai/dsh-client-store": { defineStore } } });
+		materialize("@local/dsh-archive-personal", { staticModules: { ...statics, "@deepseek-ai/dsh-client-store": { defineStore } } });
 	} finally {
 		document.createElement = previous;
 		document.querySelector = previousQuery;
 		document.head.appendChild = previousAppend;
 	}
-	assert.equal(injected.includes("@michengai/dsh-archive-manager/Rows.module.css"), false);
-	assert.equal(injected.includes("@michengai/dsh-archive-manager/WorkspaceBrowser.module.css"), false);
-	assert.equal(injected.includes("@michengai/dsh-archive-manager/WorkspacePicker.module.css"), false);
+	assert.equal(injected.includes("@local/dsh-archive-personal/Rows.module.css"), false);
+	assert.equal(injected.includes("@local/dsh-archive-personal/WorkspaceBrowser.module.css"), false);
+	assert.equal(injected.includes("@local/dsh-archive-personal/WorkspacePicker.module.css"), false);
 });
 
 test("bundle does not require obsolete client-store or client-runtime", () => {
@@ -608,6 +631,20 @@ test("sortArchivedGroups: 按更新、创建或字母顺序排列项目与组内
 	assert.deepEqual(alphabetical.map((group) => group.key), ["w2", "w1"]);
 	assert.deepEqual(alphabetical[1].sessions.map((session) => session.id), ["a", "b"]);
 	assert.deepEqual(groups[0].sessions.map((session) => session.id), ["a", "b"], "原分组顺序保持不变");
+});
+
+test("sortArchivedGroups: 创建时间可以来自宿主摘要，未知时间在项目和组内均排最后", () => {
+	const groups = [
+		{ key: "unknown", title: "A", sessions: [summary("u")] },
+		{ key: "known", title: "Z", sessions: [
+			summary("missing", { title: "A" }),
+			summary("live", { title: "Z", createdAt: "2026-01-01T00:00:00Z" }),
+			summary("archived", { title: "B", createdAt: 0 })
+		] }
+	];
+	const sorted = t.sortArchivedGroups(groups, "created", { archived: Date.UTC(2026, 1, 1) }, key => key);
+	assert.deepEqual(sorted.map(group => group.key), ["known", "unknown"]);
+	assert.deepEqual(sorted[0].sessions.map(session => session.id), ["archived", "live", "missing"]);
 });
 
 test("sortArchivedGroups: 按最近归档顺序（archivedSessionIds 倒序）排列项目与组内会话", () => {

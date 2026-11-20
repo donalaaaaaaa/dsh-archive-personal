@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import type { ClientContext, Workspaces, RegistryCalls } from "./client-compat.js";
 import type { ArchiveDeleteTarget } from "./client-types.js";
 import { record, errorMessage, errorCode } from "./contracts.js";
@@ -228,13 +229,13 @@ export function startArchiveClient(require: HostRequire) {
 		* 调用走 typert gateway SRC 路径，不影响既有 `/api/workspace.*` 网关。
 		*/
 		const ARCHIVE_MANAGER_REMOTE = {
-			package: "@michengai/dsh-archive-manager",
+			package: "@local/dsh-archive-personal",
 			descriptors: [
 				...favoriteInvocations(),
 				...discoveryInvocations(),
 				...cacheRebuildInvocations(),
 				{
-					id: "@michengai/dsh-archive-manager#workspaceRegistry/unarchiveSession",
+					id: "@local/dsh-archive-personal#workspaceRegistry/unarchiveSession",
 					service: "workspaceRegistry",
 					namespace: "workspaceRegistry",
 					method: "unarchiveSession",
@@ -245,11 +246,11 @@ export function startArchiveClient(require: HostRequire) {
 						source: "json",
 						codec: strictCodec("@deepseek-ai/dsh-session/types#SessionId", sessionIdSchema)
 					}],
-					result: strictCodec("@michengai/dsh-archive-manager/types#ArchivedSessionIds", archivedSetSchema),
-					sourceLocation: { file: "@michengai/dsh-archive-manager/lib/workspace.js", line: 1, column: 1 }
+					result: strictCodec("@local/dsh-archive-personal/types#ArchivedSessionIds", archivedSetSchema),
+					sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
 				},
 				{
-					id: "@michengai/dsh-archive-manager#workspaceRegistry/deleteSession",
+					id: "@local/dsh-archive-personal#workspaceRegistry/deleteSession",
 					service: "workspaceRegistry",
 					namespace: "workspaceRegistry",
 					method: "deleteSession",
@@ -260,11 +261,11 @@ export function startArchiveClient(require: HostRequire) {
 						source: "json",
 						codec: strictCodec("@deepseek-ai/dsh-session/types#SessionId", sessionIdSchema)
 					}],
-					result: strictCodec("@michengai/dsh-archive-manager/types#Deleted", deletedSchema),
-					sourceLocation: { file: "@michengai/dsh-archive-manager/lib/workspace.js", line: 1, column: 1 }
+					result: strictCodec("@local/dsh-archive-personal/types#Deleted", deletedSchema),
+					sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
 				},
 				{
-					id: "@michengai/dsh-archive-manager#workspaceRegistry/deleteArchivedSessions",
+					id: "@local/dsh-archive-personal#workspaceRegistry/deleteArchivedSessions",
 					service: "workspaceRegistry",
 					namespace: "workspaceRegistry",
 					method: "deleteArchivedSessions",
@@ -273,29 +274,29 @@ export function startArchiveClient(require: HostRequire) {
 						name: "target",
 						wire: "target",
 						source: "json",
-						codec: strictCodec("@michengai/dsh-archive-manager/types#ArchivedBatchTarget", archivedBatchTargetSchema)
+						codec: strictCodec("@local/dsh-archive-personal/types#ArchivedBatchTarget", archivedBatchTargetSchema)
 					}],
-					result: strictCodec("@michengai/dsh-archive-manager/types#DeletedBatch", deletedBatchSchema),
-					sourceLocation: { file: "@michengai/dsh-archive-manager/lib/workspace.js", line: 1, column: 1 }
+					result: strictCodec("@local/dsh-archive-personal/types#DeletedBatch", deletedBatchSchema),
+					sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
 				},
 				{
-					id: "@michengai/dsh-archive-manager#workspaceRegistry/archivedSessionMetadata",
+					id: "@local/dsh-archive-personal#workspaceRegistry/archivedSessionMetadata",
 					service: "workspaceRegistry",
 					namespace: "workspaceRegistry",
 					method: "archivedSessionMetadata",
 					invocation: { kind: "direct" },
 					parameters: [],
-					result: strictCodec("@michengai/dsh-archive-manager/types#ArchivedSessionMetadata", archivedSessionMetadataSchema),
-					sourceLocation: { file: "@michengai/dsh-archive-manager/lib/workspace.js", line: 1, column: 1 }
+					result: strictCodec("@local/dsh-archive-personal/types#ArchivedSessionMetadata", archivedSessionMetadataSchema),
+					sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
 				},
 				{
-					id: "@michengai/dsh-archive-manager#workspaceRegistry/diagnoseOrphanSubagents",
+					id: "@local/dsh-archive-personal#workspaceRegistry/diagnoseOrphanSubagents",
 					service: "workspaceRegistry",
 					namespace: "workspaceRegistry",
 					method: "diagnoseOrphanSubagents",
 					invocation: { kind: "direct" },
 					parameters: [],
-					result: strictCodec("@michengai/dsh-archive-manager/types#OrphanSubagentDiagnosis", {
+					result: strictCodec("@local/dsh-archive-personal/types#OrphanSubagentDiagnosis", {
 						parse(value: unknown) {
 							const val = record(value);
 							if (!val || typeof val.count !== "number" || !Array.isArray(val.items) || typeof val.totalSizeBytes !== "number") {
@@ -304,10 +305,10 @@ export function startArchiveClient(require: HostRequire) {
 							return val;
 						}
 					}),
-					sourceLocation: { file: "@michengai/dsh-archive-manager/lib/workspace.js", line: 1, column: 1 }
+					sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
 				},
 				{
-					id: "@michengai/dsh-archive-manager#workspaceRegistry/cleanOrphanSubagents",
+					id: "@local/dsh-archive-personal#workspaceRegistry/cleanOrphanSubagents",
 					service: "workspaceRegistry",
 					namespace: "workspaceRegistry",
 					method: "cleanOrphanSubagents",
@@ -317,7 +318,7 @@ export function startArchiveClient(require: HostRequire) {
 						wire: "target",
 						source: "json",
 						acceptsUndefined: true,
-						codec: strictCodec("@michengai/dsh-archive-manager/types#CleanOrphanTarget", {
+						codec: strictCodec("@local/dsh-archive-personal/types#CleanOrphanTarget", {
 							parse(v: unknown) {
 								if (v === undefined || v === null) return {};
 								const val = record(v);
@@ -329,7 +330,7 @@ export function startArchiveClient(require: HostRequire) {
 							}
 						})
 					}],
-					result: strictCodec("@michengai/dsh-archive-manager/types#CleanOrphanResult", {
+					result: strictCodec("@local/dsh-archive-personal/types#CleanOrphanResult", {
 						parse(value: unknown) {
 							const val = record(value);
 							if (!val || !Array.isArray(val.cleanedSessionIds) || !Array.isArray(val.skippedSessionIds) || !Array.isArray(val.failures)) {
@@ -338,10 +339,10 @@ export function startArchiveClient(require: HostRequire) {
 							return val;
 						}
 					}),
-					sourceLocation: { file: "@michengai/dsh-archive-manager/lib/workspace.js", line: 1, column: 1 }
+					sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
 				},
 				{
-					id: "@michengai/dsh-archive-manager#workspaceRegistry/moveSessionToWorkspace",
+					id: "@local/dsh-archive-personal#workspaceRegistry/moveSessionToWorkspace",
 					service: "workspaceRegistry",
 					namespace: "workspaceRegistry",
 					method: "moveSessionToWorkspace",
@@ -350,10 +351,10 @@ export function startArchiveClient(require: HostRequire) {
 						name: "input",
 						wire: "input",
 						source: "json",
-						codec: strictCodec("@michengai/dsh-archive-manager/types#SessionMoveInput", sessionMoveInputSchema)
+						codec: strictCodec("@local/dsh-archive-personal/types#SessionMoveInput", sessionMoveInputSchema)
 					}],
-					result: strictCodec("@michengai/dsh-archive-manager/types#SessionMoveResult", sessionMoveResultSchema),
-					sourceLocation: { file: "@michengai/dsh-archive-manager/lib/workspace.js", line: 1, column: 1 }
+					result: strictCodec("@local/dsh-archive-personal/types#SessionMoveResult", sessionMoveResultSchema),
+					sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
 				},
 			]
 		};
@@ -370,7 +371,7 @@ export function startArchiveClient(require: HostRequire) {
 				return;
 			}
 			const tag = document.createElement("style");
-			tag.dataset.plugin = "@michengai/dsh-archive-manager";
+			tag.dataset.plugin = "@local/dsh-archive-personal";
 			tag.dataset.pluginCss = name;
 			tag.textContent = css;
 			document.head.appendChild(tag);
@@ -1240,14 +1241,25 @@ export function startArchiveClient(require: HostRequire) {
 				if (project !== "all" && !groups.some((group) => group.key === project)) setProject("all");
 			}, [groups, project]);
 			const invalidDate = !validUpdatedRange(dateFrom, dateTo);
-            const candidateGroups = sortedGroups.filter(group => project === "all" || project === group.key).map(group => ({ ...group, sessions: group.sessions.filter(session => (!favoritesOnly || favoriteSet.has(session.id)) && matchesUpdatedRange(session.updatedAt, dateFrom, dateTo)) })).filter(group => group.sessions.length);
+            const candidateGroups = react.useMemo(() => sortedGroups
+                .filter(group => project === "all" || project === group.key)
+                .map(group => ({
+                    ...group,
+                    sessions: group.sessions.filter(session => (!favoritesOnly || favoriteSet.has(session.id))
+                        && matchesUpdatedRange(session.updatedAt, dateFrom, dateTo))
+                }))
+                .filter(group => group.sessions.length), [sortedGroups, project, favoritesOnly, favoriteSet, dateFrom, dateTo]);
             const contentEnabled = searchScope === "content" && !invalidDate;
-            const contentSearch = useArchiveSearch(candidateGroups.flatMap(group => group.sessions.map(session => session.id)), query, contentEnabled, searchSessionContent ?? searchArchivedContent);
+            const searchIds = react.useMemo(() => candidateGroups.flatMap(group => group.sessions.map(session => session.id)), [candidateGroups]);
+            const contentSearch = useArchiveSearch(searchIds, query, contentEnabled, searchSessionContent ?? searchArchivedContent, sessions.byId);
             const contentMatches = new Map(contentSearch.items.map(item => [item.sessionId, item]));
             const preview = useArchivePreview(previewArchivedSession, isArchived ? workspaceState.archivedSessionIds : []);
             const normalizedQuery = query.trim().toLocaleLowerCase();
             const filteredGroups = candidateGroups.map(group => ({ ...group, sessions: group.sessions.filter(session => !normalizedQuery || displayTitle(session, t).toLocaleLowerCase().includes(normalizedQuery) || contentMatches.has(session.id)) })).filter(group => group.sessions.length);
-            const idleCandidates = favoritesReady ? filteredGroups.flatMap((group) => group.sessions).filter((session) => idleArchiveCandidate(session, { days: Number(idleDays), favorites: favoriteSet, currentId: currentSessionId(sessions), pending: uiFacts.pending })).map((session) => session.id) : [];
+            const idleOptions = { days: Number(idleDays), now: Date.now(), favorites: favoriteSet, pending: uiFacts.pending };
+            const idleCandidates = !isArchived && favoritesReady && organizeBatch
+                ? filteredGroups.flatMap(group => group.sessions.filter(session => idleArchiveCandidate(session, idleOptions)).map(session => session.id))
+                : [];
 			const visibleSessionIds = (0, react.useMemo)(() => archivedSessionIdsInGroups(filteredGroups), [filteredGroups]);
 			const selectedSessionIdSet = (0, react.useMemo)(() => new Set(selectedSessionIds), [selectedSessionIds]);
 			const undoableArchiveCount = (0, react.useMemo)(() => {
@@ -1985,7 +1997,7 @@ export function startArchiveClient(require: HostRequire) {
 				const sync = () => {
 					scheduled = false;
 					if (disposed) return;
-					const label = ctx.locale.bind(NS)("archived.badge");
+					const label = ctx.locale.bind(NS)("archives.title");
 					for (const row of document.querySelectorAll<HTMLElement>(SETTINGS_NAV_ROW_SELECTOR)) applySettingsNavIcon(row, label);
 				};
 				const schedule = () => {
@@ -2439,16 +2451,17 @@ export function startArchiveClient(require: HostRequire) {
 		* 同时排列项目名和组内标题；所有输入均复制后排序，不改写 store 快照。
 		*/
 		function sortArchivedGroups(groups: readonly ArchivedGroup[], sortBy: string, createdAtById: Record<string, number>, t: Translate, archivedSessionIds: readonly string[] = []) {
-			const compareText = (left: unknown, right: unknown) => String(left).localeCompare(String(right), void 0, { numeric: true, sensitivity: "base" });
+			const compareText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare;
 			const archiveIndexMap = new Map<string, number>();
-			if (Array.isArray(archivedSessionIds)) {
+			if (sortBy === "archived" && Array.isArray(archivedSessionIds)) {
 				for (let i = 0; i < archivedSessionIds.length; i++) {
 					archiveIndexMap.set(archivedSessionIds[i], i);
 				}
 			}
 			const timestampOf = (session: ClientSession) => {
-				const value = sortBy === "created" ? createdAtById[session.id] : session.updatedAt;
-				return typeof value === "number" && Number.isFinite(value) ? value : Number.NEGATIVE_INFINITY;
+				const value = sortBy === "created" ? createdAtById[session.id] ?? session.createdAt : session.updatedAt;
+				const timestamp = typeof value === "string" ? Date.parse(value) : value;
+				return typeof timestamp === "number" && Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY;
 			};
 			const compareSessions = (left: ClientSession, right: ClientSession) => {
 				if (sortBy === "archived") {
@@ -2459,7 +2472,7 @@ export function startArchiveClient(require: HostRequire) {
 				}
 				if (sortBy !== "alphabetical") {
 					const byTime = timestampOf(right) - timestampOf(left);
-					if (Number.isFinite(byTime) && byTime !== 0) return byTime;
+					if (byTime) return byTime;
 				}
 				return compareText(displayTitle(left, t), displayTitle(right, t)) || compareText(left.id, right.id);
 			};
@@ -2475,7 +2488,7 @@ export function startArchiveClient(require: HostRequire) {
 				}
 				if (sortBy !== "alphabetical") {
 					const byTime = timestampOf(right.sessions[0]) - timestampOf(left.sessions[0]);
-					if (Number.isFinite(byTime) && byTime !== 0) return byTime;
+					if (byTime) return byTime;
 				}
 				return compareText(left.title, right.title) || compareText(left.key, right.key);
 			});
@@ -2527,10 +2540,10 @@ export function startArchiveClient(require: HostRequire) {
 			"session.new": "新会话",
 			"menu.deleteSession": "删除会话",
 			"archived.badge": "归档会话",
-			"archives.title": "归档会话",
+			"archives.title": "个人归档",
 			"archives.description": "管理已归档会话，或选择未归档会话进行批量归档。",
 			"archives.viewProject": "GitHub",
-			"archives.feedback": "问题反馈",
+			"archives.feedback": "上游问题",
 			"archives.empty": "暂无已归档会话",
 			"archives.emptyFiltered": "没有符合筛选条件的聊天",
 			"archives.searchPlaceholder": "搜索已归档聊天",
@@ -2646,10 +2659,10 @@ export function startArchiveClient(require: HostRequire) {
 			"session.new": "New Session",
 			"menu.deleteSession": "Delete session",
 			"archived.badge": "Archived sessions",
-			"archives.title": "Archived sessions",
+			"archives.title": "Personal archive",
 			"archives.description": "Manage archived sessions or select unarchived sessions to archive in bulk.",
 			"archives.viewProject": "GitHub",
-			"archives.feedback": "Issues",
+			"archives.feedback": "Upstream issues",
 			"archives.empty": "No archived sessions.",
 			"archives.emptyFiltered": "No chats match your filters.",
 			"archives.searchPlaceholder": "Search archived chats",
@@ -3472,9 +3485,10 @@ export function startArchiveClient(require: HostRequire) {
 				return true;
 			}, { refresh });
 			const archivedSessionIds = [...(workspaces.list?.getSnapshot?.()?.archivedSessionIds ?? [])];
+			const succeeded = new Set(batch.succeeded);
 			return {
 				archivedSessionIds,
-				archivedSessionIdsAdded: archivedSessionIds.filter((id) => !before.has(id)),
+				archivedSessionIdsAdded: archivedSessionIds.filter((id) => succeeded.has(id) && !before.has(id)),
 				failures: batch.failures,
 			};
 		}
@@ -3487,9 +3501,11 @@ export function startArchiveClient(require: HostRequire) {
 				return true;
 			}, { refresh });
 			const archivedSessionIds = [...(workspaces.list?.getSnapshot?.()?.archivedSessionIds ?? [])];
+			const after = new Set(archivedSessionIds);
+			const succeeded = new Set(batch.succeeded);
 			return {
 				archivedSessionIds,
-				unarchivedSessionIds: [...before].filter((id) => !archivedSessionIds.includes(id)),
+				unarchivedSessionIds: [...before].filter((id) => succeeded.has(id) && !after.has(id)),
 				failures: batch.failures,
 			};
 		}
@@ -5191,10 +5207,10 @@ export function startArchiveClient(require: HostRequire) {
 			});
 
 			const callSettingsApi = async (path: "/sidebar-entry" | "/sidebar-favorite-star" | "/open-in-explorer", options?: RequestInit) => {
-				const targetUrl = resolveApiUrl(`/api/michengai/dsh-archive-manager${path}`);
+				const targetUrl = resolveApiUrl(`/api/local/dsh-archive-personal${path}`);
 				const reqHeaders = Object.assign({
 					"content-type": "application/json",
-					"x-michengai-archive-settings": "1",
+					"x-local-archive-settings": "1",
 				}, options?.headers);
 				const response = await fetch(targetUrl, Object.assign({}, options, { headers: reqHeaders }));
 				const data = await response.json();
@@ -5243,7 +5259,7 @@ export function startArchiveClient(require: HostRequire) {
 						name: "settings.section",
 						id: "archive-manager",
 						order: 45,
-						label: () => ctx.locale.bind(NS)("archived.badge"),
+						label: () => ctx.locale.bind(NS)("archives.title"),
 						icon: "archive",
 						locale: NS,
 						inject: buildArchivedSectionProps
@@ -5317,7 +5333,7 @@ export function startArchiveClient(require: HostRequire) {
 						name: "settings.section",
 						id: "archive-manager",
 						order: 45,
-						label: () => ctx.locale.bind(NS)("archived.badge"),
+						label: () => ctx.locale.bind(NS)("archives.title"),
 						icon: "archive",
 						locale: NS,
 						inject: buildArchivedSectionProps

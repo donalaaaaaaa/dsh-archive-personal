@@ -1,0 +1,9 @@
+DSH Personal Archive 0.1.0
+Derived from DSH Archive Manager 1.4.1 by MichengAI, licensed under Apache-2.0.
+Source: https://github.com/MichengAI/dsh-archive-manager
+Upstream commit: 4ff94c44c6bcee5585f0633d873a6f2e3a261c0b
+
+Personal edition changes include the plugin identity, archive search and preview,
+idle candidate checks, batch result accounting, sorting, archive metadata handling,
+and local installation documentation. The upstream LICENSE and bundled third-party
+notices apply to their respective code.

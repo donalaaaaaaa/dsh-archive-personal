@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 // 统一从 src 生成可发布的 lib，避免运行产物成为手工维护入口。
 // 先在同级暂存目录完成构建，成功后再替换，避免失败时破坏可安装产物。
 import { randomUUID } from "node:crypto";
@@ -54,6 +55,7 @@ try {
 		outdir: stagingDirectory,
 		outbase: sourceDirectory,
 		bundle: false,
+		banner: { js: "// DSH Personal Archive build derived from MichengAI Archive Manager. See NOTICE." },
 		format: "esm",
 		platform: "node",
 		target: "node20"
@@ -81,8 +83,9 @@ try {
 	});
 	const clientSource = clientBundle.outputFiles[0].text;
 	const thirdPartyNotices = await bundledLicenseNotice(clientBundle.metafile);
-	await writeFile(join(stagingDirectory, "client.js"), `window.__ModuleLoader__.load({
-  id: "@michengai/dsh-archive-manager",
+	await writeFile(join(stagingDirectory, "client.js"), `// Modified for DSH Personal Archive. See NOTICE.
+window.__ModuleLoader__.load({
+  id: "@local/dsh-archive-personal",
   factory: function(require) {
     globalThis.__dshArchiveReact = require("react");
     globalThis.__dshArchiveJsx = require("react/jsx-runtime");

@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import { record } from "./contracts.js";
 import type { Schema, TextMessage, SearchHit, Failure, SearchInput, SearchProgress } from "./contracts.js";
 /** 归档正文检索和只读预览的共享协议与纯函数。正文只包含用户和助手的文本。 */
@@ -65,23 +66,24 @@ export async function copySessionText(text: string, clipboard = globalThis.navig
   catch { throw Object.assign(new Error("复制失败，请允许浏览器访问剪贴板后重试"), { code: "copy.denied" }); }
 }
 export function discoveryInvocations() {
-  const codec = (name: string, schema: Schema<unknown>) => ({ mode: "strict", typeSymbol: `@michengai/dsh-archive-manager/types#${name}`, create: () => schema, schema });
+  const codec = (name: string, schema: Schema<unknown>) => ({ mode: "strict", typeSymbol: `@local/dsh-archive-personal/types#${name}`, create: () => schema, schema });
   const methods: [string, Schema<unknown>, Schema<unknown>][] = [
     ["searchSessionContent", searchInputSchema, searchResultSchema],
     ["searchArchivedContent", searchInputSchema, searchResultSchema],
     ["previewArchivedSession", previewInputSchema, previewResultSchema]
   ];
   return methods.map(([method, input, output]) => ({
-    id: `@michengai/dsh-archive-manager#workspaceRegistry/${method}`, service: "workspaceRegistry", namespace: "workspaceRegistry", method,
+    id: `@local/dsh-archive-personal#workspaceRegistry/${method}`, service: "workspaceRegistry", namespace: "workspaceRegistry", method,
     invocation: { kind: "direct" }, parameters: [{ name: "input", wire: "input", source: "json", codec: codec(method + "Input", input) }],
-    result: codec(method + "Result", output), sourceLocation: { file: "@michengai/dsh-archive-manager/lib/workspace.js", line: 1, column: 1 }
+    result: codec(method + "Result", output), sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
   }));
 }
 /** 读取持久化事件的原始对话文本，不把工具输出、推理或插件注入当作正文。 */
 export function extractConversation(events: readonly unknown[]) {
   if (!Array.isArray(events)) throw new TypeError("会话日志无效");
   const messages: TextMessage[] = [];
-  for (const event of events.map(record)) {
+  for (const rawEvent of events) {
+    const event = record(rawEvent);
     if (event.type !== "user/message" && event.type !== "assistant/message") continue;
     const data = event.data && typeof event.data === "object" ? record(event.data) : {};
     const message = data.message && typeof data.message === "object" ? record(data.message) : data;
@@ -95,10 +97,10 @@ export function extractConversation(events: readonly unknown[]) {
   return messages;
 }
 export function findContentMatch(messages: readonly TextMessage[], query: string) {
-  const needle = query.trim();
+  const needle = query.trim().toLowerCase();
   if (!needle) return null;
   for (const message of messages) {
-    const match = findTextRange(message.text, needle);
+    const match = findFoldedRange(message.text, needle);
     if (!match) continue;
     const start = Math.max(0, match.start - 70);
     return { seq: message.seq, snippet: (start ? "…" : "") + sliceWholeCharacters(message.text, start, start + 300) + (message.text.length > start + 300 ? "…" : "") };
@@ -107,21 +109,36 @@ export function findContentMatch(messages: readonly TextMessage[], query: string
 }
 /** 最近八条；有命中时展示其附近上下文，正文超长时从命中附近截取。 */
 export function previewConversation(messages: readonly TextMessage[], query: string) {
-  const needle = query.trim();
-  const hit = needle ? messages.findIndex(row => findTextRange(row.text, needle)) : -1;
+  const needle = query.trim().toLowerCase();
+  let firstMatch: { start: number; end: number } | null = null;
+  const hit = needle ? messages.findIndex(row => {
+    firstMatch = findFoldedRange(row.text, needle);
+    return firstMatch !== null;
+  }) : -1;
   const start = hit >= 0 ? Math.max(0, hit - 2) : Math.max(0, messages.length - 8);
-  return { hasEarlier: start > 0, hasLater: start + 8 < messages.length, messages: messages.slice(start, start + 8).map(row => {
-    const match = findTextRange(row.text, needle)?.start ?? -1;
-    const offset = match >= 2000 ? Math.max(0, match - 300) : 0;
-    return { ...row, text: sliceWholeCharacters(row.text, offset, offset + 2000), truncated: row.text.length > 2000 };
+  return { hasEarlier: start > 0, hasLater: start + 8 < messages.length, messages: messages.slice(start, start + 8).map((row, index) => {
+    if (row.text.length <= 2000) return { ...row, truncated: false };
+    const messageIndex = start + index;
+    const match = messageIndex === hit ? firstMatch : hit >= 0 && messageIndex > hit ? findFoldedRange(row.text, needle) : null;
+    const offset = match && match.end > 2000 ? Math.max(0, match.start - 300) : 0;
+    return { ...row, text: sliceWholeCharacters(row.text, offset, offset + 2000), truncated: true };
   }) };
 }
 /** 不受系统语言影响；大小写展开的码元区间映射回原文，供片段和高亮共用。 */
 export function findTextRange(text: string, query: string) {
   const needle = query?.trim().toLowerCase();
   if (!needle) return null;
-  const position = text.toLowerCase().indexOf(needle);
+  return findFoldedRange(text, needle);
+}
+function findFoldedRange(text: string, needle: string) {
+  const lower = text.toLowerCase();
+  const position = lower.indexOf(needle);
   if (position < 0) return null;
+  // 默认 Unicode 小写映射只可能增加码元；等长时原文与小写文本共享索引。
+  if (text.length === lower.length) {
+    const end = position + needle.length;
+    return { start: splitsPair(text, position) ? position - 1 : position, end: splitsPair(text, end) ? end + 1 : end };
+  }
   let original = 0, folded = 0, start;
   for (const character of text) {
     const next = folded + character.toLowerCase().length;
@@ -132,11 +149,15 @@ export function findTextRange(text: string, query: string) {
   }
   return null;
 }
+function splitsPair(text: string, index: number) {
+  const previous = text.charCodeAt(index - 1);
+  const current = text.charCodeAt(index);
+  return previous >= 0xD800 && previous <= 0xDBFF && current >= 0xDC00 && current <= 0xDFFF;
+}
 /** 收缩截取边界以保留完整 Unicode 字符，并保持协议的码元长度上限。 */
 function sliceWholeCharacters(text: string, start: number, end: number) {
-  const splitsPair = (index: number) => index > 0 && /[\uD800-\uDBFF]/.test(text[index - 1]) && /[\uDC00-\uDFFF]/.test(text[index] ?? "");
-  if (splitsPair(start)) start++;
-  if (splitsPair(end)) end--;
+  if (splitsPair(text, start)) start++;
+  if (splitsPair(text, end)) end--;
   return text.slice(start, end);
 }
 /** 用户本地日期边界；结束日期包含当天，避免 UTC 转换导致跨日遗漏。 */

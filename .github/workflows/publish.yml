@@ -22,6 +22,7 @@ permissions:
 
 jobs:
   publish:
+    if: github.repository == 'MichengAI/dsh-archive-manager'
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}

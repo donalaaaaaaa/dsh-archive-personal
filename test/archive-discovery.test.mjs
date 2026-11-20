@@ -1,8 +1,31 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractConversation, findContentMatch, previewConversation, matchesUpdatedRange, searchArchiveBatches, searchInputSchema } from "../src/archive-discovery.ts";
+import { extractConversation, findContentMatch, findTextRange, previewConversation, matchesUpdatedRange, searchArchiveBatches, searchInputSchema } from "../src/archive-discovery.ts";
 const user = (seq, text) => ({ type: "user/message", seq, data: { role: "user", content: [{ type: "text", text }] } });
 const assistant = (seq, text) => ({ type: "assistant/message", seq, data: { message: { role: "assistant", content: [{ type: "text", text }] } } });
+
+test("命中跨越 2000 码元截断边界时，预览中的首条和后续消息均保留完整关键词", () => {
+  const query = "订单退款";
+  const messages = [1998, 1999, 2100].map((prefixLength, seq) => ({
+    seq, role: "assistant", text: "x".repeat(prefixLength) + query + "尾".repeat(40)
+  }));
+  const preview = previewConversation(messages, query);
+  assert.deepEqual(preview.messages.map(row => row.seq), [0, 1, 2]);
+  for (const row of preview.messages) {
+    assert.ok(row.text.includes(query));
+    assert.ok(row.truncated);
+    assert.ok(row.text.length <= 2000);
+  }
+});
+
+test("大小写检索保持希腊词尾形式、展开字符和代理对的原文边界", () => {
+  assert.deepEqual(findTextRange("验收😀 ΟΣ", "ος"), { start: 5, end: 7 });
+  assert.deepEqual(findTextRange("aİ😀b", "\u0307"), { start: 1, end: 2 });
+  assert.deepEqual(findTextRange("a😀b", "\ude00"), { start: 1, end: 3 });
+  assert.deepEqual(findTextRange("x😀A", "\ud83d"), { start: 1, end: 3 });
+  assert.deepEqual(findTextRange("Abc", " b "), { start: 1, end: 2 });
+});
 
 test("大小写展开后的命中映射回原文，截断不拆开代理对", () => {
   for (const count of [100, 2500]) {

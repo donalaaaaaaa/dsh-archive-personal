@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import { record } from "./contracts.js";
 import type { Schema, SessionSummary, BatchOptions, BatchResult, OrganizerServices, OrganizeKind, OrganizeOptions } from "./contracts.js";
 /** 收藏及批量整理共用的校验与业务规则；不依赖浏览器或宿主实例。 */
@@ -28,22 +29,22 @@ export const favoriteStateSchema = {
 
 /** 宿主与客户端使用同一份描述符，防止两端接口漂移。 */
 export function favoriteInvocations() {
-  const codec = (name: string, schema: Schema<unknown>) => ({ mode: "strict", typeSymbol: `@michengai/dsh-archive-manager/types#${name}`, create: () => schema, schema });
+  const codec = (name: string, schema: Schema<unknown>) => ({ mode: "strict", typeSymbol: `@local/dsh-archive-personal/types#${name}`, create: () => schema, schema });
   return ["favoriteSessions", "setSessionFavorite"].map((method) => ({
-    id: `@michengai/dsh-archive-manager#workspaceRegistry/${method}`,
+    id: `@local/dsh-archive-personal#workspaceRegistry/${method}`,
     service: "workspaceRegistry", namespace: "workspaceRegistry", method,
     invocation: { kind: "direct" },
     parameters: method === "favoriteSessions" ? [] : [{ name: "input", wire: "input", source: "json", codec: codec("FavoriteInput", favoriteInputSchema) }],
     result: codec("FavoriteState", favoriteStateSchema),
-    sourceLocation: { file: "@michengai/dsh-archive-manager/lib/workspace.js", line: 1, column: 1 }
+    sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
   }));
 }
 
 /** 闲置归档只接受有效时间；执行前也复核此规则，避免归档刚恢复活动的会话。 */
-export function idleArchiveCandidate(session: SessionSummary | undefined, { days, now = Date.now(), favorites = new Set(), currentId, pending = new Map() }: { days: number; now?: number; favorites?: ReadonlySet<string>; currentId?: string; pending?: ReadonlyMap<string, unknown> }) {
+export function idleArchiveCandidate(session: SessionSummary | undefined, { days, now = Date.now(), favorites, currentId, pending }: { days: number; now?: number; favorites?: ReadonlySet<string>; currentId?: string; pending?: ReadonlyMap<string, unknown> }) {
   if (!session || !Number.isInteger(days) || days < 1 || days > 36500) return false;
-  if (favorites.has(session.id) || session.id === currentId || (session.retainedBy?.mainView ?? 0) > 0) return false;
-  if (session.running || (session.runningSubagentCount ?? 0) > 0 || session.pendingInteraction != null || pending.has(session.id)) return false;
+  if (favorites?.has(session.id) || session.id === currentId || (session.retainedBy?.mainView ?? 0) > 0) return false;
+  if (session.running || (session.runningSubagentCount ?? 0) > 0 || session.pendingInteraction != null || pending?.has(session.id)) return false;
   const updated = typeof session.updatedAt === "number" ? session.updatedAt : Date.parse(session.updatedAt ?? "");
   return Number.isFinite(updated) && updated <= now - days * 86400000;
 }
@@ -78,19 +79,22 @@ export async function runSessionBatch(ids: readonly string[], operate: (id: stri
 export function createSessionOrganizer({ workspaces, sessions, archive, restore, deleteOne, getFavorites, refresh, currentSessionId }: OrganizerServices) {
   return async (kind: OrganizeKind, ids: readonly string[], options: OrganizeOptions = {}) => {
     if (!["archive", "restore", "undo", "delete"].includes(kind)) throw new TypeError("未知批量操作");
+    const isIdle = (id: string, days: number) => {
+      const snapshot = sessions.getSnapshot();
+      return idleArchiveCandidate(snapshot.byId[id], { days, currentId: currentSessionId(snapshot), pending: options.getPending?.() ?? options.pending });
+    };
     return runSessionBatch(ids, async (id) => {
       const before = workspaces.getSnapshot();
       const archived = before.archivedSessionIds.includes(id);
       if (kind === "archive") {
         if (archived) return false;
-        const snapshot = sessions.getSnapshot();
-        const session = snapshot.byId[id];
-        if (!session) return false;
-        if (options.idleDays !== undefined) {
-          const favorites = new Set((await getFavorites()).favoriteSessionIds);
-          // 收藏查询期间状态也可能变化，因此在真正写入前重新取会话投影。
-          const latest = sessions.getSnapshot();
-          if (!idleArchiveCandidate(latest.byId[id], { days: options.idleDays, favorites, currentId: currentSessionId(latest), pending: options.getPending?.() ?? options.pending })) return false;
+        if (options.idleDays === undefined) {
+          if (!sessions.getSnapshot().byId[id]) return false;
+        } else {
+          if (!isIdle(id, options.idleDays)) return false;
+          const { favoriteSessionIds } = await getFavorites();
+          // 收藏请求期间可能被其他窗口归档或重新激活；撤回只应包含本批次的写入。
+          if (favoriteSessionIds.includes(id) || workspaces.getSnapshot().archivedSessionIds.includes(id) || !isIdle(id, options.idleDays)) return false;
         }
         await archive(id);
         return workspaces.getSnapshot().archivedSessionIds.includes(id);

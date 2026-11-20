@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 // dsh-archive-manager client Remote integration test (node:test).
 //
 // Reproduces the reported browser failure "cannot get property
@@ -68,7 +69,7 @@ await loadBundle("@deepseek-ai/dsh-api-gateway");
 const typertClient = materialize("@deepseek-ai/dsh-typert-registry");
 const gatewayClient = materialize("@deepseek-ai/dsh-api-gateway");
 await import(pathToFileURL(fileURLToPath(new URL("../lib/client.js", import.meta.url))).href);
-const archiveManager = materialize("@michengai/dsh-archive-manager");
+const archiveManager = materialize("@local/dsh-archive-personal");
 const contribution = archiveManager.__test.ARCHIVE_MANAGER_REMOTE;
 
 const calls = [];

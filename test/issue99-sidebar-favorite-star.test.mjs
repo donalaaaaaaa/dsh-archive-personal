@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -56,7 +57,7 @@ test('Issue 99: 侧栏收藏星标配置项、持久化与 HTTP API', async () =
     }
 
     const dispose = await applyPlugin(serverCtx)
-    assert.ok(exactRoutes.has('/api/michengai/dsh-archive-manager/sidebar-favorite-star'), 'sidebar-favorite-star 路由必须成功注册')
+    assert.ok(exactRoutes.has('/api/local/dsh-archive-personal/sidebar-favorite-star'), 'sidebar-favorite-star 路由必须成功注册')
 
     const server = createServer((req, res) => {
       const url = new URL(req.url, 'http://127.0.0.1')
@@ -73,8 +74,8 @@ test('Issue 99: 侧栏收藏星标配置项、持久化与 HTTP API', async () =
         resolve(addr && typeof addr === 'object' ? addr.port : 0)
       })
     })
-    const baseUrl = `http://127.0.0.1:${port}/api/michengai/dsh-archive-manager/sidebar-favorite-star`
-    const headers = { 'content-type': 'application/json', 'x-michengai-archive-settings': '1' }
+    const baseUrl = `http://127.0.0.1:${port}/api/local/dsh-archive-personal/sidebar-favorite-star`
+    const headers = { 'content-type': 'application/json', 'x-local-archive-settings': '1' }
 
     try {
       // 跨站或无守卫头被拒绝（403）

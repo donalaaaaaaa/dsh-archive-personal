@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import { record } from "./contracts.js";
 import type { Header } from "./host-compat.js";
 export interface CacheCandidate { sessionId: string; identity: string }
@@ -39,9 +40,9 @@ export const cacheRebuildSchema = { parse(input: unknown): CacheRebuildResult {
   return value as unknown as CacheRebuildResult;
 } };
 export function cacheRebuildInvocations() {
-  const codec = (name: string, schema: object) => ({ mode: "strict", typeSymbol: `@michengai/dsh-archive-manager/types#${name}`, create: () => schema, schema });
+  const codec = (name: string, schema: object) => ({ mode: "strict", typeSymbol: `@local/dsh-archive-personal/types#${name}`, create: () => schema, schema });
   return [
     { method: "diagnoseSessionCaches", parameters: [], result: codec("CacheDiagnosis", cacheDiagnosisSchema) },
     { method: "rebuildSessionCaches", parameters: [{ name: "input", wire: "input", source: "json", codec: codec("CacheRebuildInput", cacheRebuildInput) }], result: codec("CacheRebuildResult", cacheRebuildSchema) },
-  ].map(({ method, ...rest }) => ({ id: `@michengai/dsh-archive-manager#workspaceRegistry/${method}`, service: "workspaceRegistry", namespace: "workspaceRegistry", method, invocation: { kind: "direct" }, ...rest, sourceLocation: { file: "@michengai/dsh-archive-manager/lib/workspace.js", line: 1, column: 1 } }));
+  ].map(({ method, ...rest }) => ({ id: `@local/dsh-archive-personal#workspaceRegistry/${method}`, service: "workspaceRegistry", namespace: "workspaceRegistry", method, invocation: { kind: "direct" }, ...rest, sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 } }));
 }

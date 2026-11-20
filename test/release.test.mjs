@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 // 发布边界回归：查询失败不能触发发布，GitHub Release 必须对应已确认的 npm 提交。
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -8,7 +9,7 @@ import {
   syncGithubRelease,
 } from "../scripts/release-control.mjs";
 const expected = {
-  name: "@michengai/dsh-archive-manager",
+  name: "@local/dsh-archive-personal",
   version: "0.1.35",
   gitHead: "a".repeat(40),
 };

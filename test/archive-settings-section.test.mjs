@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -15,13 +16,14 @@ test("归档入口注册在设置的连接器之后，并移除旧的视图选�
   assert.doesNotMatch(client, /viewOptions\.showArchived/);
 });
 
-test("设置菜单与页面大标题统一命名为归档会话", async () => {
+test("设置菜单与页面大标题统一使用个人版标题", async () => {
   const client = await readFile(clientPath, "utf8");
+  assert.equal(client.split('label: () => ctx.locale.bind(NS)("archives.title")').length - 1, 2);
 
   assert.match(client, /"archived\.badge": "归档会话"/);
-  assert.match(client, /"archives\.title": "归档会话"/);
+  assert.match(client, /"archives\.title": "个人归档"/);
   assert.match(client, /"archived\.badge": "Archived sessions"/);
-  assert.match(client, /"archives\.title": "Archived sessions"/);
+  assert.match(client, /"archives\.title": "Personal archive"/);
   assert.doesNotMatch(client, /"archives\.title": "已归档的聊天"/);
 });
 
@@ -54,8 +56,8 @@ test("归档设置页在标题区提供项目与反馈入口，不混入批量�
   assert.doesNotMatch(client, /IconDislikeOutline16/);
   assert.match(client, /"archives\.viewProject": "GitHub"/);
   assert.equal((client.match(/"archives\.viewProject": "GitHub"/g) ?? []).length, 8);
-  assert.match(client, /"archives\.feedback": "问题反馈"/);
-  assert.match(client, /"archives\.feedback": "Issues"/);
+  assert.match(client, /"archives\.feedback": "上游问题"/);
+  assert.match(client, /"archives\.feedback": "Upstream issues"/);
   assert.equal((client.match(/className: "dsham_settingsTitleRow"/g) ?? []).length, 1);
   assert.equal((client.match(/https:\/\/github\.com\/MichengAI\/dsh-archive-manager\/issues/g) ?? []).length, 1);
   assert.doesNotMatch(client, /dsham_settingsHeaderActions[\s\S]{0,700}archives\.viewProject/);
@@ -92,7 +94,7 @@ test("创建时间排序从宿主归档头部读取元数据，更新时间继�
 
   assert.match(client, /registry\.archivedSessionMetadata\(\)/);
   assert.match(client, /Object\.fromEntries\(result\.items\.map/);
-  assert.match(client, /sortBy === "created" \? createdAtById\[session\.id\] : session\.updatedAt/);
+  assert.match(client, /sortBy === "created" \? createdAtById\[session\.id\] \?\? session\.createdAt : session\.updatedAt/);
   assert.match(client, /archives\.sortArchived/);
   assert.match(client, /sortArchivedGroups\(groups, sortBy, createdAtById, t(?:, [^)]+)?\)/);
 });
@@ -118,7 +120,7 @@ test("归档设置页占满宿主内容区，侧栏入口使用简短归档标�
 
   assert.match(client, /\.dsham_settings\{[^}]*width:100%/);
   assert.doesNotMatch(client, /\.dsham_settings\{[^}]*max-width:760px/);
-  assert.match(client, /label: \(\) => ctx\.locale\.bind\(NS\)\("archived\.badge"\)/);
+  assert.match(client, /label: \(\) => ctx\.locale\.bind\(NS\)\("archives\.title"\)/);
 });
 
 test("归档设置页下拉菜单不强制宿主主题", async () => {

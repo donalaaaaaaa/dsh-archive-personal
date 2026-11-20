@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import test from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
@@ -12,6 +13,7 @@ function harness() {
     useState(initial) { const i = cursor++; slots[i] ??= { value: typeof initial === "function" ? initial() : initial }; return [slots[i].value, next => { slots[i].value = typeof next === "function" ? next(slots[i].value) : next; }]; },
     useEffect(fn, deps) { const i = cursor++; const previous = slots[i]; if (!previous || deps.some((v, j) => !Object.is(v, previous.deps[j]))) { effects.push(() => { previous?.cleanup?.(); slots[i] = { deps, cleanup: fn() }; }); } },
     useRef(initial) { const i = cursor++; return slots[i] ??= { current: initial }; },
+    useMemo(fn, deps) { const i = cursor++; if (!slots[i] || deps.some((v, j) => !Object.is(v, slots[i].deps[j]))) slots[i] = { deps, value: fn() }; return slots[i].value; },
     createElement: (type, props, ...children) => ({ type, props: { ...props, children: children.length === 1 ? children[0] : children.length > 1 ? children : props?.children }, children })
   };
   return { tools: createDiscoveryTools(React), render(fn) { cursor = 0; const result = fn(); const pending = effects; effects = []; pending.forEach(fn => fn()); return result; }, dispose() { slots.forEach(slot => slot.cleanup?.()); } };
@@ -67,6 +69,37 @@ test("正文搜索切换后不发布旧命中，禁用后不继续请求", async
   enabled = false; state = render(); assert.equal(state.status, "idle");
   await new Promise(resolve => setTimeout(resolve, 380)); assert.equal(requests.length, 1);
   env.dispose();
+});
+
+test("排序、重复候选或关键词前后空格不重读正文，候选增减会重新搜索", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const env = harness(), requests = [];
+  let ids = ["b", "a", "a"], query = "退款";
+  let summaries = { a: { id: "a", updatedAt: 1 } };
+  const call = async input => {
+    requests.push(input);
+    return { items: [{ sessionId: "a", seq: 1, snippet: "退款" }], failures: [] };
+  };
+  const render = () => env.render(() => env.tools.useArchiveSearch(ids, query, true, call, summaries));
+  try {
+    render(); t.mock.timers.tick(350); await tick();
+    assert.equal(render().total, 2);
+    ids = ["a", "b"]; query = " 退款 ";
+    assert.equal(render().status, "ready");
+    t.mock.timers.tick(350); await tick();
+    assert.equal(requests.length, 1);
+    ids = ["a", "c"];
+    assert.equal(render().status, "loading");
+    t.mock.timers.tick(350); await tick();
+    assert.deepEqual(requests, [
+      { sessionIds: ["b", "a"], query: "退款" },
+      { sessionIds: ["a", "c"], query: "退款" }
+    ]);
+    summaries = { a: { id: "a", updatedAt: 2 } };
+    assert.equal(render().status, "loading", "同一组会话中有正文更新时重新搜索");
+    t.mock.timers.tick(350); await tick();
+    assert.equal(requests.length, 3);
+  } finally { env.dispose(); }
 });
 
 test("日期范围写入开始和结束，清空时清除条件", () => {

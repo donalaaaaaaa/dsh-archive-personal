@@ -1,3 +1,4 @@
+// Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import { errorMessage } from "./contracts.js";
 import type { Translate, SearchInput, SearchHit, Failure, SessionSummary } from "./contracts.js";
 import { DateRange, Disclosure } from "./plugin-ui.js";
@@ -21,25 +22,32 @@ export function createDiscoveryTools(React: ReactNamespace, host: { Button?: Hos
     const match = findTextRange(text, query);
     return !match ? text : h(React.Fragment, null, text.slice(0, match.start), h("mark", null, text.slice(match.start, match.end)), text.slice(match.end));
   }
-  function useArchiveSearch(ids: readonly string[], query: string, enabled: boolean, call?: (input: SearchInput) => Promise<unknown>) {
-    const idsKey = JSON.stringify(ids);
-    const key = JSON.stringify([idsKey, query]);
+  function useArchiveSearch(ids: readonly string[], query: string, enabled: boolean, call?: (input: SearchInput) => Promise<unknown>, summaries?: Readonly<Record<string, SessionSummary | undefined>>) {
+    const needle = query.trim();
+    const active = Boolean(enabled && needle && call);
+    const candidates = React.useMemo(() => active ? [...new Set(ids)] : [], [active, ids]);
+    // 展示顺序与读取顺序可不同。摘要更新时间变化时仍须重读正文。
+    const key = React.useMemo(() => {
+      if (!active) return "";
+      const versions = [...candidates].sort().map(id => [id, summaries?.[id]?.updatedAt]);
+      return JSON.stringify([needle, versions]);
+    }, [active, candidates, needle, summaries]);
     const [revision, setRevision] = React.useState(0);
     const [state, setState] = React.useState<SearchState>({ key: "", status: "idle", items: [], failures: [] });
     React.useEffect(() => {
-      if (!enabled || !query.trim() || !call) return;
+      if (!key || !call) return;
       const controller = new AbortController();
-      setState({ key, status: "loading", items: [], failures: [], done: 0, total: ids.length });
+      const total = candidates.length;
+      setState({ key, status: "loading", items: [], failures: [], done: 0, total });
       const timer = setTimeout(() => {
-        searchArchiveBatches(JSON.parse(idsKey), query, call, { signal: controller.signal, onProgress: progress => {
+        searchArchiveBatches(candidates, needle, call, { signal: controller.signal, onProgress: progress => {
           if (!controller.signal.aborted) setState({ key, status: "loading", ...progress });
-        } }).then(result => { if (!controller.signal.aborted) setState({ key, status: "ready", done: ids.length, total: ids.length, ...result }); })
+        } }).then(result => { if (!controller.signal.aborted) setState({ key, status: "ready", done: total, total, ...result }); })
           .catch(error => { if (!controller.signal.aborted) setState(previous => ({ ...previous, key, status: "error", error: errorMessage(error) })); });
       }, 350);
       return () => { controller.abort(); clearTimeout(timer); };
-    }, [idsKey, query, enabled, call, revision]);
-    const active = enabled && query.trim() && call;
-    return { ...(active ? state.key === key ? state : { key, status: "loading", items: [], failures: [], done: 0, total: ids.length } : { status: "idle", items: [], failures: [] }), retry: () => setRevision(value => value + 1) };
+    }, [key, call, revision]);
+    return { ...(active ? state.key === key ? state : { key, status: "loading", items: [], failures: [], done: 0, total: candidates.length } : { status: "idle", items: [], failures: [] }), retry: () => setRevision(value => value + 1) };
   }
   function useArchivePreview(call: ((input: { sessionId: string; query: string }) => Promise<ArchivePreviewResult>) | undefined, eligibleIds: readonly string[]) {
     const [target, setTarget] = React.useState<PreviewTarget | null>(null);
