@@ -1,9 +1,11 @@
-DSH Personal Archive 0.3.0
+DSH Personal Archive 0.4.0
 Derived from DSH Archive Manager 1.4.1 by MichengAI, licensed under Apache-2.0.
 Source: https://github.com/MichengAI/dsh-archive-manager
 Upstream commit: 4ff94c44c6bcee5585f0633d873a6f2e3a261c0b
 
-Personal edition changes include the plugin identity, archive search and preview,
-idle candidate checks, batch result accounting, sorting, archive metadata handling,
-windowed session lists, search-first UI, keyboard navigation in dialogs, and local installation documentation. The upstream LICENSE and bundled third-party
+Personal edition changes include the plugin identity, cold-conversation LRU caching and bounded-concurrency search,
+multi-keyword AND search with hit-count badges, paginated read-only preview for archived and unarchived sessions,
+match-to-match and session-to-session navigation, PKM Markdown export, Shift+Click range selection, removable filter chips,
+idle candidate checks, batch result accounting, sorting, archive metadata handling, windowed session lists,
+and local installation documentation. The upstream LICENSE and bundled third-party
 notices apply to their respective code.

@@ -1,6 +1,6 @@
 import type * as React from "react";
 import type { CacheDiagnosis, CacheRebuildResult, CacheCandidate } from "./cache-rebuild-contract.js";
-import type { SessionSummary, BatchResult, BatchProgress, OrganizeKind, OrganizeOptions, Translate } from "./contracts.js";
+import type { SessionSummary, BatchResult, BatchProgress, OrganizeKind, OrganizeOptions, Translate, PreviewInput, ExportMarkdownResult } from "./contracts.js";
 import type { ArchivePreviewResult } from "./archive-discovery.js";
 
 /** 给预编译 JSX 调用补回属性与事件上下文，运行时仍使用宿主的 jsx-runtime。 */
@@ -65,7 +65,9 @@ export interface ArchiveProps {
   viewState?: ArchiveViewState; close?(): void; t: Translate;
   searchSessionContent?: (input: {sessionIds: string[]; query: string}) => Promise<unknown>;
   searchArchivedContent?: (input: {sessionIds: string[]; query: string}) => Promise<unknown>;
-  previewArchivedSession: (input: {sessionId: string; query: string}) => Promise<ArchivePreviewResult>;
+  previewArchivedSession: (input: PreviewInput) => Promise<ArchivePreviewResult>;
+  previewSession?: (input: PreviewInput) => Promise<ArchivePreviewResult>;
+  exportSessionMarkdown?: (input: { sessionId: string }) => Promise<ExportMarkdownResult>;
   favoriteSessions(): Promise<{ favoriteSessionIds: string[] }>;
   setSessionFavorite(input: {sessionId: string; favorite: boolean}): Promise<{favoriteSessionIds: string[]}>;
   /** Optional shared store: when present the panel mirrors main-sidebar star toggles. */

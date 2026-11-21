@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.4.0] - 2026-11-21
+
+### Frontend Workbench UI/UX Overhaul
+
+- **Multi-Keyword Search & Full Match Highlighting**: Upgraded search to prioritize exact phrases with multi-keyword unordered AND fallback, displaying per-session hit-count badges and highlighting every match occurrence across titles, snippets, and preview transcripts.
+- **Fast Filtering, Shortcuts & Range Selection**: Added `/` keyboard shortcut to focus search (with `<kbd>/</kbd>` hint), quick Favorites star pill, Collapse/Expand All project groups button, removable Active Filter Chips bar when filters are collapsed, `Shift+Click` contiguous range selection, and live tab count badges.
+- **Paginated Read-Only Preview & Stepping**: Extended read-only preview to both archived and unarchived sessions (`previewSession`), featuring a sticky glassmorphic toolbar, continuous `Load earlier` / `Load newer` transcript expansion, `{shown} / {total}` counter, interactive match stepper (`1 / N ↑ ↓`), per-turn `#seq` copy button, and `← / →` (`Alt+↑ / Alt+↓`) session-to-session navigation.
+- **PKM Markdown Copy & Export**: Added one-click Copy Markdown and Export `.md` actions (`exportSessionMarkdown`) with structured YAML frontmatter (`title`, `session_id`, `workspace`, `archived`, timestamps, `message_count`) and sanitized filenames.
+- **Organizer Presets & 8-Locale Parity**: Added `7d / 14d / 30d / 90d` quick idle-day preset chips, styled progress indicators, explicit CSS property transitions with `prefers-reduced-motion`, and full parity across all 8 built-in DSH languages (`zh`, `en`, `ja`, `es`, `fr`, `de`, `ru`, `pt`).
+
+### Backend Performance & Reliability Hardening
+
+- **Cold Conversation LRU Cache**: Added a fingerprint-verified (`path|size|mtimeMs`) bounded in-memory LRU cache (up to 64 cold sessions / 6M UTF-16 units) to eliminate redundant `.jsonl.zstd` decompression across repeated searches, paginated previews, and exports, while bypassing cache for live streaming sessions and evicting on delete/move.
+- **Bounded Concurrency & Directory Snapshot Reuse**: Upgraded content search, archived metadata reads, and orphan subagent diagnostics to 4-way order-preserving concurrency, and cached storage root project directory snapshots to eliminate `O(N × P)` `readdir` storms.
+- **Move Verification, Orphan Sizing & HTTP Safety**: Optimized `.zstd` pre-commit header verification during cross-workspace moves to decompress only frame 0, added matching first-line header verification for plain `.jsonl` transcripts, upgraded orphan subagent size estimation to recurse into nested session and spill directories, and hardened `readJsonBody` to reject payloads exceeding 64 KiB.
+
 ## [1.4.1] - 2026-11-20
 
 ### Bug Fixes & Improvements

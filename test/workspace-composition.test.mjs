@@ -901,3 +901,155 @@ test("批量删除进行中不再重读剩余会话的详情和创建时间", as
     globalThis.window = previousWindow;
   }
 });
+
+test("v0.4.0 设置页：快捷星标、激活筛选标签条、全部折叠、Shift 区间多选、斜杠快捷键、未归档预览与上下篇切换", async () => {
+  const slots = [];
+  let cursor = 0;
+  let effects = [];
+  const hooks = {
+    ...statics.react,
+    useSyncExternalStore: (_subscribe, snapshot) => snapshot(),
+    useState: initial => {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = { value: typeof initial === "function" ? initial() : initial };
+      return [slots[i].value, next => { slots[i].value = typeof next === "function" ? next(slots[i].value) : next; }];
+    },
+    useRef: initial => {
+      const i = cursor++;
+      return (slots[i] ??= { value: { current: initial } }).value;
+    },
+    useMemo: fn => fn(),
+    useEffect: (fn, deps) => {
+      const i = cursor++;
+      const prev = slots[i];
+      if (!prev || !deps || deps.some((v, j) => !Object.is(v, prev.deps[j]))) {
+        effects.push(() => { prev?.cleanup?.(); slots[i] = { deps, cleanup: fn() }; });
+      }
+    },
+  };
+  const client = factories.get("@local/dsh-archive-personal")(name => name === "react" ? hooks : statics[name]);
+  const sessionsById = {
+    s1: { id: "s1", title: "Alpha", updatedAt: 400 },
+    s2: { id: "s2", title: "Beta", updatedAt: 300 },
+    s3: { id: "s3", title: "Gamma", updatedAt: 200 },
+    u1: { id: "u1", title: "Unarchived One", updatedAt: 500 },
+    u2: { id: "u2", title: "Unarchived Two", updatedAt: 450 },
+  };
+  const wsState = {
+    items: [
+      { id: "w1", title: "Workspace A", sessionIds: ["s1", "s2", "u1"] },
+      { id: "w2", title: "Workspace B", sessionIds: ["s3", "u2"] },
+    ],
+    archivedSessionIds: ["s1", "s2", "s3"],
+  };
+  const previewCalls = [];
+  const exportCalls = [];
+  const props = {
+    sessionStore: source({ byId: sessionsById }),
+    workspaceStore: source(wsState),
+    archivedSessionMetadata: async () => ({ items: [] }),
+    favoriteSessions: async () => ({ favoriteSessionIds: ["s1", "u1"] }),
+    setSessionFavorite: async () => ({ favoriteSessionIds: ["s1", "u1"] }),
+    previewArchivedSession: async (input) => {
+      previewCalls.push({ kind: "archived", ...input });
+      return { sessionId: input.sessionId, messages: [{ seq: 0, role: "user", text: "Hi", truncated: false }], hasEarlier: false, hasLater: false, totalMessages: 1 };
+    },
+    previewSession: async (input) => {
+      previewCalls.push({ kind: "general", ...input });
+      return { sessionId: input.sessionId, messages: [{ seq: 0, role: "user", text: "Live preview", truncated: false }], hasEarlier: false, hasLater: false, totalMessages: 1 };
+    },
+    exportSessionMarkdown: async (input) => {
+      exportCalls.push(input.sessionId);
+      return { sessionId: input.sessionId, title: "Export", filename: `${input.sessionId}.md`, markdown: "# Export\n", messageCount: 1 };
+    },
+    t: (key, params) => params?.name ? `${key}:${params.name}` : key,
+  };
+  const nodes = node => Array.isArray(node) ? node.flatMap(nodes) : node?.props ? [node, ...nodes(node.props.children)] : [];
+  let tree;
+  const render = () => {
+    cursor = 0;
+    tree = client.__test.ArchivedSessionsSection(props);
+    const pending = effects;
+    effects = [];
+    pending.forEach(run => run());
+  };
+
+  try {
+    render();
+    await tick();
+    render();
+
+    // 1. 斜杠 `/` 快捷键聚焦搜索框（在非输入元素触发时）
+    let focused = false;
+    let prevented = false;
+    tree.props.onKeyDown({
+      key: "/",
+      target: { closest: () => null },
+      currentTarget: { querySelector: (sel) => sel === "#dsham-search-input" ? { disabled: false, focus: () => { focused = true; }, select: () => {} } : null },
+      preventDefault: () => { prevented = true; },
+    });
+    assert.equal(focused, true, "按 / 应聚焦搜索输入框");
+    assert.equal(prevented, true);
+
+    // 2. 快捷星标按钮切换“仅收藏”并显示可移除的激活筛选标签条
+    const quickFav = () => nodes(tree).find(n => n.props?.id === "dsham-quick-favorites");
+    assert.ok(quickFav());
+    quickFav().props.onClick();
+    render();
+    assert.equal(nodes(tree).filter(n => n.props?.className === "dsham_settingsRow").length, 1);
+    const chipBar = nodes(tree).find(n => n.props?.className === "dsham_activeChips");
+    assert.ok(chipBar, "折叠筛选面板时应展示激活筛选芯片条");
+    nodes(chipBar).find(n => n.props?.className === "dsham_activeChip").props.onClick();
+    render();
+    assert.equal(nodes(tree).filter(n => n.props?.className === "dsham_settingsRow").length, 3, "点击芯片即移除该筛选条件");
+
+    // 3. 全部折叠 / 全部展开分组按钮
+    const toggleAll = () => nodes(tree).find(n => n.props?.id === "dsham-toggle-all-groups");
+    assert.ok(toggleAll(), "多分组时提供一键折叠全部按钮");
+    toggleAll().props.onClick();
+    render();
+    assert.equal(nodes(tree).filter(n => n.props?.className === "dsham_settingsRow").length, 0);
+    toggleAll().props.onClick();
+    render();
+    assert.equal(nodes(tree).filter(n => n.props?.className === "dsham_settingsRow").length, 3);
+
+    // 4. Shift+Click 连续区间多选 s1..s3
+    const rowChecks = () => nodes(tree).filter(n => n.props?.className === "dsham_rowCheck");
+    rowChecks()[0].props.onMouseDown({ shiftKey: false });
+    nodes(rowChecks()[0]).find(n => typeof n.props?.onChange === "function").props.onChange({ target: { checked: true } });
+    render();
+    rowChecks()[2].props.onMouseDown({ shiftKey: true });
+    nodes(rowChecks()[2]).find(n => typeof n.props?.onChange === "function").props.onChange({ target: { checked: true } });
+    render();
+    const toolbar = nodes(tree).find(n => typeof n.props?.onToggle === "function" && typeof n.props?.selectedCount === "number");
+    assert.equal(toolbar.props.selectedCount, 3, "Shift+Click 应一次勾选起止行之间的全部会话");
+
+    // 5. 切到未归档页签：支持直接快速预览未归档会话、导出菜单项以及预览弹窗内上下篇切换
+    nodes(tree).find(n => (n.props?.items || n.props?.options)?.some?.(o => o.value === "archived")).props.onChange("unarchived");
+    render();
+    const unarchivedMenuNode = nodes(tree).find(n => n.type?.name === "ArchivedSessionMenu");
+    assert.ok(unarchivedMenuNode, "未归档行在具备预览与导出能力时也提供更多菜单");
+    const menuRendered = unarchivedMenuNode.type(unarchivedMenuNode.props);
+    assert.deepEqual(menuRendered.props.items.map(i => i.id), ["preview", "copyMd", "exportMd", "copyId"]);
+
+    const quickPreviewBtn = nodes(tree).find(n => n.props?.className === "dsham_iconAction" && n.props?.title === "discovery.preview");
+    assert.ok(quickPreviewBtn, "未归档行提供只读快速预览图标按钮");
+    quickPreviewBtn.props.onClick();
+    render();
+    await tick();
+    render();
+    assert.equal(previewCalls.at(-1)?.sessionId, "u1");
+
+    const previewModal = nodes(tree).find(n => n.props?.open === true && n.props?.className === "dsham_modalWide");
+    assert.ok(previewModal);
+    const nextSessionBtn = nodes(previewModal.props.footer).find(n => n.props?.["aria-label"] === "discovery.nextSession");
+    assert.ok(nextSessionBtn, "预览底部提供下一会话切换按钮");
+    nextSessionBtn.props.onClick();
+    render();
+    await tick();
+    render();
+    assert.equal(previewCalls.at(-1)?.sessionId, "u2", "点击下一篇直接切换预览目标会话");
+  } finally {
+    slots.forEach(s => s?.cleanup?.());
+  }
+});

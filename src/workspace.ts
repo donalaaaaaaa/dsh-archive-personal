@@ -8,10 +8,20 @@ import type { Domain, DomainGlobalSpec } from "@deepseek-ai/dsh-storage-domain";
 import type { TypertContribution } from "@deepseek-ai/dsh-typert-registry";
 import type { Header, HostContext, PersistenceCompat, SessionsCompat, WorkspaceConstructor } from "./host-compat.js";
 import { record, errorMessage, errorCode } from "./contracts.js";
-import type { Schema } from "./contracts.js";
+import type { Schema, TextMessage } from "./contracts.js";
 import type { TypertGatewayBinding } from "@deepseek-ai/dsh-typert-protocol";
 type BatchTarget = { scope: "all" | "ungrouped" } | { scope: "workspace"; workspaceId: string } | { scope: "sessions"; sessionIds: string[] };
-import { discoveryInvocations, searchInputSchema, previewInputSchema, extractConversation, findContentMatch, previewConversation } from "./archive-discovery.js";
+import {
+	discoveryInvocations,
+	searchInputSchema,
+	previewInputSchema,
+	exportMarkdownInputSchema,
+	extractConversation,
+	findContentMatch,
+	previewConversation,
+	formatConversationMarkdown,
+	sanitizeExportFilename,
+} from "./archive-discovery.js";
 import { lstat, readdir, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { WorkspaceRegistry } from "@deepseek-ai/dsh-workspace";
@@ -106,19 +116,24 @@ async function pathExists(path: string) {
 	}
 }
 
-async function estimatePathSize(path: string): Promise<number> {
+async function estimatePathSize(path: string, maxDepth = 4): Promise<number> {
 	try {
 		const s = await lstat(path);
+		if (s.isSymbolicLink()) return 0;
 		if (s.isFile()) return s.size;
-		if (s.isDirectory()) {
+		if (s.isDirectory() && maxDepth > 0) {
 			const entries = await readdir(path, { withFileTypes: true });
 			let total = 0;
 			for (const entry of entries) {
+				if (entry.isSymbolicLink()) continue;
+				const childPath = join(path, entry.name);
 				if (entry.isFile()) {
 					try {
-						const fileStat = await lstat(join(path, entry.name));
-						total += fileStat.size;
+						const fileStat = await lstat(childPath);
+						if (fileStat.isFile()) total += fileStat.size;
 					} catch {}
+				} else if (entry.isDirectory() && maxDepth > 1) {
+					total += await estimatePathSize(childPath, maxDepth - 1);
 				}
 			}
 			return total;
@@ -127,6 +142,88 @@ async function estimatePathSize(path: string): Promise<number> {
 		return 0;
 	}
 	return 0;
+}
+
+/** 有界并发执行，严格保持与输入一致的结果下标顺序，限制单批文件句柄峰值。 */
+async function mapWithConcurrency<T, R>(
+	items: readonly T[],
+	concurrency: number,
+	worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+	if (items.length === 0) return [];
+	const results = new Array<R>(items.length);
+	const limit = Math.max(1, Math.min(concurrency, items.length));
+	let cursor = 0;
+	const runners = Array.from({ length: limit }, async () => {
+		for (;;) {
+			const index = cursor++;
+			if (index >= items.length) return;
+			results[index] = await worker(items[index], index);
+		}
+	});
+	await Promise.all(runners);
+	return results;
+}
+
+interface CachedColdConversation {
+	fingerprint: string;
+	openRef: unknown;
+	codeUnits: number;
+	messages: readonly TextMessage[];
+}
+
+const MAX_CACHED_CONVERSATIONS = 64;
+const MAX_CACHED_CODE_UNITS = 6_000_000;
+const MAX_SINGLE_CONVERSATION_UNITS = 1_500_000;
+
+class ColdConversationLru {
+	private readonly entries = new Map<string, CachedColdConversation>();
+	private totalUnits = 0;
+
+	get(sessionId: string, fingerprint: string, openRef: unknown): readonly TextMessage[] | undefined {
+		const entry = this.entries.get(sessionId);
+		if (!entry) return undefined;
+		if (entry.fingerprint !== fingerprint || entry.openRef !== openRef) {
+			this.delete(sessionId);
+			return undefined;
+		}
+		this.entries.delete(sessionId);
+		this.entries.set(sessionId, entry);
+		return entry.messages;
+	}
+
+	set(sessionId: string, entry: CachedColdConversation): void {
+		this.delete(sessionId);
+		if (entry.codeUnits > MAX_SINGLE_CONVERSATION_UNITS) return;
+		while (
+			this.entries.size >= MAX_CACHED_CONVERSATIONS ||
+			(this.entries.size > 0 && this.totalUnits + entry.codeUnits > MAX_CACHED_CODE_UNITS)
+		) {
+			const oldestKey = this.entries.keys().next().value;
+			if (oldestKey === undefined) break;
+			this.delete(oldestKey);
+		}
+		this.entries.set(sessionId, entry);
+		this.totalUnits += entry.codeUnits;
+	}
+
+	delete(sessionId: string): void {
+		const existing = this.entries.get(sessionId);
+		if (!existing) return;
+		this.entries.delete(sessionId);
+		this.totalUnits = Math.max(0, this.totalUnits - existing.codeUnits);
+	}
+}
+
+const coldConversations = new WeakMap<object, ColdConversationLru>();
+function getColdConversationCache(instance: object): ColdConversationLru {
+	const key = (Reflect.get(instance, symbols.original) as object | undefined) ?? instance;
+	let cache = coldConversations.get(key);
+	if (!cache) {
+		cache = new ColdConversationLru();
+		coldConversations.set(key, cache);
+	}
+	return cache;
 }
 
 class PersistenceStillPresentError extends Error {
@@ -162,6 +259,8 @@ const ARCHIVE_REMOTE_METHODS = [
 	"searchArchivedContent",
 	"searchSessionContent",
 	"previewArchivedSession",
+	"previewSession",
+	"exportSessionMarkdown",
 	"diagnoseOrphanSubagents",
 	"diagnoseSessionCaches",
 	"rebuildSessionCaches",
@@ -549,49 +648,162 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 			if (!this.requireState().archivedSessionIds.includes(sessionId)) throw new Error("会话已不在归档中，请刷新列表");
 		};
 		ensureArchived();
-		const events = await this.readConversationEvents(sessionId);
+		const messages = await this.readExtractedConversation(sessionId);
 		ensureArchived();
-		return extractConversation(events);
+		return messages;
+	}
+	/** 只读任意已知会话正文（归档或未归档均可），不激活会话、不修改归档状态。 */
+	async readKnownConversation(sessionId: string) {
+		if (!(await this.sessionKnown(sessionId))) throw new Error("会话不存在，请刷新列表");
+		const messages = await this.readExtractedConversation(sessionId);
+		if (!(await this.sessionKnown(sessionId))) throw new Error("会话已移除，请刷新列表");
+		return messages;
 	}
 	/** 复用宿主只读接口读取事件，不激活会话。 */
 	async readConversationEvents(sessionId: string) {
-        const live = this.ctx.get("sessions")?.get(sessionId);
-        if (typeof live?.snapshotEvents === "function") return live.snapshotEvents();
-        const persistence = this.ctx.get("sessionPersistence");
-        if (!persistence || typeof persistence.open !== "function") throw new Error("当前宿主不支持只读会话，请打开完整会话查看");
-        return (await this.readStoredProjectionSource(persistence, sessionId)).events;
-    }
-    /** 已归档与未归档共用正文检索；只读已知会话，不激活或改变归档状态。 */
-    async searchSessionContent(input: unknown) {
-        const { sessionIds, query } = searchInputSchema.parse(input);
-        const items = [], failures = [];
-        for (const sessionId of sessionIds) {
-            try {
-                if (!(await this.sessionKnown(sessionId))) throw new Error("会话不存在，请刷新列表");
-                const messages = extractConversation(await this.readConversationEvents(sessionId));
-                if (!(await this.sessionKnown(sessionId))) throw new Error("会话已移除，请刷新列表");
-                const match = findContentMatch(messages, query);
-                if (match) items.push({ sessionId, ...match });
-            } catch (error) { failures.push({ sessionId, message: errorMessage(error).slice(0, 500) }); }
-        }
-        return { items, failures };
-    }
-    /** 输入为限定批次的归档 ID 和关键词，逐条返回命中或失败。 */
-    async searchArchivedContent(input: unknown) {
-		const { sessionIds, query } = searchInputSchema.parse(input);
-		const items = [], failures = [];
-		for (const sessionId of sessionIds) {
+		const live = this.ctx.get("sessions")?.get(sessionId);
+		if (typeof live?.snapshotEvents === "function") return live.snapshotEvents();
+		const persistence = this.ctx.get("sessionPersistence");
+		if (!persistence || typeof persistence.open !== "function") throw new Error("当前宿主不支持只读会话，请打开完整会话查看");
+		return (await this.readStoredProjectionSource(persistence, sessionId)).events;
+	}
+	/** 冷会话只读提取带指纹校验的内存 LRU 缓存，避免连续检索、分页预览与导出重复解压大文件。 */
+	async readExtractedConversation(sessionId: string): Promise<readonly TextMessage[]> {
+		const live = this.ctx.get("sessions")?.get(sessionId);
+		if (typeof live?.snapshotEvents === "function") {
+			return extractConversation(live.snapshotEvents());
+		}
+		const persistence = this.ctx.get("sessionPersistence");
+		if (!persistence || typeof persistence.open !== "function") {
+			throw new Error("当前宿主不支持只读会话，请打开完整会话查看");
+		}
+		let fingerprint: string | undefined;
+		if (typeof persistence.locate === "function") {
 			try {
-				const match = findContentMatch(await this.readArchivedConversation(sessionId), query);
-				if (match) items.push({ sessionId, ...match });
-			} catch (error) { failures.push({ sessionId, message: errorMessage(error).slice(0, 500) }); }
+				const header = this.headers?.get(sessionId) ?? (await this.readSessionHeaderDirect(sessionId));
+				const location = header ? persistence.locate(header) : undefined;
+				if (location && typeof location.path === "string") {
+					const st = await lstat(location.path);
+					if (st.isFile()) fingerprint = `${location.path}|${st.size}|${st.mtimeMs}`;
+				}
+			} catch {
+				fingerprint = undefined;
+			}
+		}
+		const cache = getColdConversationCache(this);
+		if (fingerprint !== undefined) {
+			const cached = cache.get(sessionId, fingerprint, persistence.open);
+			if (cached !== undefined) return cached;
+		}
+		const events = (await this.readStoredProjectionSource(persistence, sessionId)).events;
+		const messages = extractConversation(events);
+		if (fingerprint !== undefined) {
+			let codeUnits = 0;
+			for (const msg of messages) codeUnits += msg.text.length;
+			cache.set(sessionId, { fingerprint, openRef: persistence.open, codeUnits, messages });
+		}
+		return messages;
+	}
+	/** 已归档与未归档共用正文检索；有界并发读取已知会话，保持输入顺序，不激活或改变归档状态。 */
+	async searchSessionContent(input: unknown) {
+		const { sessionIds, query } = searchInputSchema.parse(input);
+		const outcomes = await mapWithConcurrency(sessionIds, 4, async (sessionId) => {
+			try {
+				const messages = await this.readKnownConversation(sessionId);
+				const match = findContentMatch(messages, query);
+				return { ok: true as const, hit: match ? { sessionId, ...match } : null };
+			} catch (error) {
+				return { ok: false as const, failure: { sessionId, message: errorMessage(error).slice(0, 500) } };
+			}
+		});
+		const items = [];
+		const failures = [];
+		for (const row of outcomes) {
+			if (!row.ok) failures.push(row.failure);
+			else if (row.hit) items.push(row.hit);
 		}
 		return { items, failures };
 	}
-	/** 返回最近八条对话或关键词附近的八条，单条最多 2000 字，不写入宿主数据。 */
+	/** 输入为限定批次的归档 ID 和关键词，有界并发返回命中或失败并保持顺序。 */
+	async searchArchivedContent(input: unknown) {
+		const { sessionIds, query } = searchInputSchema.parse(input);
+		const outcomes = await mapWithConcurrency(sessionIds, 4, async (sessionId) => {
+			try {
+				const match = findContentMatch(await this.readArchivedConversation(sessionId), query);
+				return { ok: true as const, hit: match ? { sessionId, ...match } : null };
+			} catch (error) {
+				return { ok: false as const, failure: { sessionId, message: errorMessage(error).slice(0, 500) } };
+			}
+		});
+		const items = [];
+		const failures = [];
+		for (const row of outcomes) {
+			if (!row.ok) failures.push(row.failure);
+			else if (row.hit) items.push(row.hit);
+		}
+		return { items, failures };
+	}
+	/** 返回最近八条对话、分页窗口或关键词附近的八条，单条最多 2000 字，不写入宿主数据。 */
 	async previewArchivedSession(input: unknown) {
-		const { sessionId, query } = previewInputSchema.parse(input);
-		return { sessionId, ...previewConversation(await this.readArchivedConversation(sessionId), query) };
+		const { sessionId, query, beforeSeq, afterSeq } = previewInputSchema.parse(input);
+		return {
+			sessionId,
+			...previewConversation(await this.readArchivedConversation(sessionId), query ?? "", { beforeSeq, afterSeq }),
+		};
+	}
+	/** 通用只读预览（支持已归档与未归档普通会话，支持前后翻页），不激活会话或改动归档标记。 */
+	async previewSession(input: unknown) {
+		const { sessionId, query, beforeSeq, afterSeq } = previewInputSchema.parse(input);
+		return {
+			sessionId,
+			...previewConversation(await this.readKnownConversation(sessionId), query ?? "", { beforeSeq, afterSeq }),
+		};
+	}
+	/** 只读导出完整用户与助手对话为 PKM 友好的 Markdown（含 YAML Frontmatter），不改变会话状态。 */
+	async exportSessionMarkdown(input: unknown) {
+		const { sessionId } = exportMarkdownInputSchema.parse(input);
+		const messages = await this.readKnownConversation(sessionId);
+		let header: Header | undefined;
+		try {
+			header = this.headers?.get(sessionId) ?? (await this.readSessionHeader(sessionId));
+		} catch {
+			header = this.headers?.get(sessionId);
+		}
+		const live = this.ctx.get("sessions")?.get(sessionId) as { title?: string } | undefined;
+		const cachedValues = header
+			? (this.ctx.get("sessionProjectionCache")?.cachedSnapshot?.(header)?.values as Record<string, unknown> | undefined)
+			: undefined;
+		const headerTitle = (header as { title?: unknown } | undefined)?.title;
+		const rawTitle =
+			(typeof live?.title === "string" && live.title.trim()) ||
+			(typeof cachedValues?.title === "string" && cachedValues.title.trim()) ||
+			(typeof headerTitle === "string" && headerTitle.trim()) ||
+			sessionId;
+		const updatedAt =
+			typeof cachedValues?.updatedAt === "number" || typeof cachedValues?.updatedAt === "string"
+				? cachedValues.updatedAt
+				: undefined;
+		let archived: boolean | undefined;
+		try {
+			archived = this.requireState().archivedSessionIds.includes(sessionId);
+		} catch {
+			archived = undefined;
+		}
+		const markdown = formatConversationMarkdown(messages, {
+			sessionId,
+			title: rawTitle,
+			cwd: header?.cwd,
+			archived,
+			createdAt: header?.createdAt,
+			updatedAt,
+		});
+		return {
+			sessionId,
+			title: rawTitle,
+			filename: sanitizeExportFilename(rawTitle, sessionId),
+			markdown,
+			messageCount: messages.length,
+		};
 	}
 	/** 独立收藏域不改变官方工作区数据结构；旧版本回退时可保留收藏。 */
 	async favoriteDomain() {
@@ -603,15 +815,29 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 		}
 		return this.favoriteDomainPromise;
 	}
+	/** 预枚举一次 JSONL 根目录下的项目子目录，供批量缺失校验共享，消除 O(N * P) readdir 风暴。 */
+	async snapshotStorageProjects(): Promise<readonly string[] | "unreadable" | undefined> {
+		const persistence = this.ctx.get("sessionPersistence");
+		const root = persistence?.root ?? persistence?.config?.root;
+		if (typeof root !== "string" || !isAbsolute(root)) return undefined;
+		try {
+			const entries = await readdir(root, { withFileTypes: true });
+			return entries.filter((entry) => entry.isDirectory() || entry.isSymbolicLink()).map((entry) => entry.name);
+		} catch (error) {
+			if (errorCode(error) === "ENOENT") return [];
+			return "unreadable";
+		}
+	}
 	/** 返回宿主保存的收藏；读取时清理已确认不存在的会话。 */
 	async favoriteSessions() {
 		return this.enqueueOperation(async () => {
 			const domain = await this.favoriteDomain();
 			const state = favoriteStateSchema.parse(domain.global.get());
+			const projectDirs = state.favoriteSessionIds.length > 1 ? await this.snapshotStorageProjects() : undefined;
 			const kept = [];
 			for (const id of state.favoriteSessionIds) {
 				// 实时会话可能尚未落盘；索引未知或读取失败都不能作为永久删除依据。
-				if (this.ctx.get("sessions")?.get(id) !== undefined || !(await this.sessionArtifactMissing(id))) kept.push(id);
+				if (this.ctx.get("sessions")?.get(id) !== undefined || !(await this.sessionArtifactMissing(id, projectDirs))) kept.push(id);
 			}
 			if (kept.length !== state.favoriteSessionIds.length) await domain.global.set({ favoriteSessionIds: kept });
 			return { favoriteSessionIds: kept };
@@ -637,7 +863,7 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 	 * 不能单凭 stat() === undefined 断定文件不存在；
 	 * 必须结合 findLog(sessionId) 以及物理存储根目录扫描，确证磁盘上没有任何工件或目录残留。
 	 */
-	async sessionArtifactMissing(sessionId: string) {
+	async sessionArtifactMissing(sessionId: string, projectDirsSnapshot?: readonly string[] | "unreadable") {
 		const persistence = this.ctx.get("sessionPersistence");
 		if (!persistence) return false;
 
@@ -654,13 +880,17 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 		// 2. 检查官方 JSONL 根目录：物理扫描各 project 目录下是否存在该 session 的目录
 		const root = persistence.root ?? persistence.config?.root;
 		if (typeof root === "string" && isAbsolute(root)) {
+			if (projectDirsSnapshot === "unreadable") return false;
 			try {
 				const encode = (text: string) => text.replace(/[^A-Za-z0-9._-]/g, (ch) => `~${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`);
 				const segment = sessionId === "." ? "~002E" : sessionId === ".." ? "~002E~002E" : encode(sessionId);
-				const projects = await readdir(root, { withFileTypes: true });
-				for (const proj of projects) {
-					if (!proj.isDirectory() && !proj.isSymbolicLink()) continue;
-					if (await pathExists(join(root, proj.name, segment))) {
+				const projectNames =
+					projectDirsSnapshot ??
+					(await readdir(root, { withFileTypes: true }))
+						.filter((proj) => proj.isDirectory() || proj.isSymbolicLink())
+						.map((proj) => proj.name);
+				for (const projName of projectNames) {
+					if (await pathExists(join(root, projName, segment))) {
 						return false;
 					}
 				}
@@ -695,6 +925,8 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 				if (typeof header?.id === "string") listed.add(header.id);
 			}
 			const sessions = this.ctx.get("sessions");
+			let projectDirs: readonly string[] | "unreadable" | undefined;
+			let projectDirsLoaded = false;
 			const kept = [];
 			const seen = new Set();
 			for (const sessionId of state.archivedSessionIds) {
@@ -708,7 +940,11 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 					kept.push(sessionId);
 					continue;
 				}
-				if (await this.sessionArtifactMissing(sessionId)) {
+				if (!projectDirsLoaded) {
+					projectDirs = await this.snapshotStorageProjects();
+					projectDirsLoaded = true;
+				}
+				if (await this.sessionArtifactMissing(sessionId, projectDirs)) {
 					this.forgetIndexedSession(sessionId);
 					const projCache = this.ctx.get("sessionProjectionCache");
 					if (projCache !== undefined) {
@@ -728,22 +964,24 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 			return kept;
 		});
 	}
-	/** 仅返回归档头部元数据；不读取正文、不重建或补写投影缓存。 */
+	/** 仅返回归档头部元数据；有界并发读取头部并严格保序，不读取正文、不重建或补写投影缓存。 */
 	async archivedSessionMetadata() {
 		await this.pruneUnknownArchivedSessionIds();
-		const items = [];
-		for (const sessionId of this.requireState().archivedSessionIds) {
+		const ids = this.requireState().archivedSessionIds;
+		const resolved = await mapWithConcurrency(ids, 4, async (sessionId) => {
 			try {
 				const header = await this.readSessionHeader(sessionId);
-				if (typeof header.createdAt === "number" && Number.isFinite(header.createdAt))
-					items.push({ sessionId, createdAt: header.createdAt });
+				if (typeof header.createdAt === "number" && Number.isFinite(header.createdAt)) {
+					return { sessionId, createdAt: header.createdAt };
+				}
 			} catch (error) {
 				this.ctx.logger.warn(
 					`archive-manager: could not read creation time for archived session "${sessionId}": ${String(error)}`,
 				);
 			}
-		}
-		return { items };
+			return null;
+		});
+		return { items: resolved.filter((item): item is { sessionId: string; createdAt: number } => item !== null) };
 	}
 	/** 只读句柄必须关闭，避免激活 Agent 或写入会话日志。 */
 	/** 普通冷会话（登记工作区、未分组及已归档）均支持重建，排除子代理、活跃及活动中会话。 */
@@ -916,6 +1154,7 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 	}
 	/** 删除未知会话遗留的投影行、spill、工作区记账和归档标记。 */
 	async cleanupUnknownArchivedSession(sessionId: string) {
+		getColdConversationCache(this).delete(sessionId);
 		const projCache = this.ctx.get("sessionProjectionCache");
 		if (projCache !== void 0) await projCache.requireTable().delete(sessionId);
 		await this.cleanSpill(sessionId);
@@ -1034,6 +1273,7 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 	}
 	/** 物理删除成功后移除父类的会话头部和路径索引。 */
 	forgetIndexedSession(sessionId: string) {
+		getColdConversationCache(this).delete(sessionId);
 		this.headers.delete(sessionId);
 		this.sessionPaths.delete(sessionId);
 		this.invalidSessionPaths.delete(sessionId);
@@ -1216,14 +1456,14 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 	 * 3. 子代理自身不是正在内存中运行的活跃会话
 	 * 4. 母会话在当前列表和内存会话中均不存在，且在磁盘上确证工件已缺失（防止母会话因读取故障被误判为已删）
 	 */
-	async isOrphanSubagent(header: Header, knownIds: Set<string>): Promise<boolean> {
+	async isOrphanSubagent(header: Header, knownIds: Set<string>, projectDirs?: readonly string[] | "unreadable"): Promise<boolean> {
 		if (header.origin !== "subagent") return false;
 		const parentId = header.parentSession;
 		if (typeof parentId !== "string" || parentId.length === 0) return false;
 		if (this.ctx.get("sessions")?.get?.(header.id) !== undefined) return false;
 		if (knownIds.has(parentId) || this.ctx.get("sessions")?.get?.(parentId) !== undefined) return false;
-		if (!(await this.sessionArtifactMissing(parentId))) return false;
-		if (await this.sessionArtifactMissing(header.id)) return false;
+		if (!(await this.sessionArtifactMissing(parentId, projectDirs))) return false;
+		if (await this.sessionArtifactMissing(header.id, projectDirs)) return false;
 		return true;
 	}
 
@@ -1247,33 +1487,43 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 		for (const s of liveSessions) knownIds.add(s.id);
 		for (const h of storedHeaders) knownIds.add(h.id);
 
-		const orphans: { sessionId: string; parentSessionId: string; createdAt: number; sizeBytes: number }[] = [];
-		let totalSizeBytes = 0;
-
-		for (const header of storedHeaders) {
-			if (await this.isOrphanSubagent(header, knownIds)) {
-				let sizeBytes = 0;
-				try {
-					if (typeof persistence.locate === "function") {
-						const location = persistence.locate(header);
-						if (location !== undefined && typeof location.path === "string") {
-							const directory = jsonlSessionDirectory(persistence, header, location);
-							const targetPath = directory ?? location.path;
-							sizeBytes = await estimatePathSize(targetPath);
-						}
-					}
-				} catch {
-					sizeBytes = 0;
-				}
-				totalSizeBytes += sizeBytes;
-				orphans.push({
-					sessionId: header.id,
-					parentSessionId: header.parentSession as string,
-					createdAt: typeof header.createdAt === "number" ? header.createdAt : 0,
-					sizeBytes,
-				});
-			}
+		const candidateSubagents = storedHeaders.filter(
+			(h) => h.origin === "subagent" && typeof h.parentSession === "string" && h.parentSession.length > 0 && !knownIds.has(h.parentSession)
+		);
+		if (candidateSubagents.length === 0) {
+			return { count: 0, items: [], totalSizeBytes: 0 };
 		}
+		const projectDirs = await this.snapshotStorageProjects();
+
+		const checked = await mapWithConcurrency(candidateSubagents, 4, async (header) => {
+			if (!(await this.isOrphanSubagent(header, knownIds, projectDirs))) return null;
+			let sizeBytes = 0;
+			try {
+				if (typeof persistence.locate === "function") {
+					const location = persistence.locate(header);
+					if (location !== undefined && typeof location.path === "string") {
+						const directory = jsonlSessionDirectory(persistence, header, location);
+						const targetPath = directory ?? location.path;
+						sizeBytes = await estimatePathSize(targetPath);
+					}
+				}
+				const spill = this.ctx.get("spillStore");
+				if (spill !== void 0 && typeof spill.root === "string") {
+					sizeBytes += await estimatePathSize(sessionDir(spill.root, header.id));
+				}
+			} catch {
+				sizeBytes = 0;
+			}
+			return {
+				sessionId: header.id,
+				parentSessionId: header.parentSession as string,
+				createdAt: typeof header.createdAt === "number" ? header.createdAt : 0,
+				sizeBytes,
+			};
+		});
+
+		const orphans = checked.filter((item): item is NonNullable<typeof item> => item !== null);
+		const totalSizeBytes = orphans.reduce((sum, item) => sum + item.sizeBytes, 0);
 
 		return {
 			count: orphans.length,
@@ -1303,11 +1553,12 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 			const knownIds = new Set<string>();
 			for (const s of liveSessions) knownIds.add(s.id);
 			for (const h of storedHeaders) knownIds.add(h.id);
+			const projectDirs = candidateIds.length > 0 ? await this.snapshotStorageProjects() : undefined;
 
 			for (const sessionId of candidateIds) {
 				try {
 					const header = this.headers?.get(sessionId) ?? storedHeaders.find((h) => h.id === sessionId);
-					if (!header || !(await this.isOrphanSubagent(header, knownIds))) {
+					if (!header || !(await this.isOrphanSubagent(header, knownIds, projectDirs))) {
 						skippedSessionIds.push(sessionId);
 						continue;
 					}
@@ -1328,7 +1579,8 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 	async moveSessionToWorkspace(input: unknown): Promise<SessionMoveResult> {
 		const { sessionId, targetWorkspaceId } = sessionMoveInputSchema.parse(input);
 		return this.enqueueOperation(async () => {
-			return moveSessionToWorkspace(
+			getColdConversationCache(this).delete(sessionId);
+			const moved = await moveSessionToWorkspace(
 				{
 					workspaceRegistry: this as unknown as SessionMoveContext["workspaceRegistry"],
 					sessionPersistence: this.ctx.get("sessionPersistence") as unknown as SessionMoveContext["sessionPersistence"],
@@ -1340,6 +1592,8 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 				sessionId,
 				targetWorkspaceId
 			);
+			getColdConversationCache(this).delete(sessionId);
+			return moved;
 		});
 	}
 };

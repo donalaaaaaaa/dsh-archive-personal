@@ -8,11 +8,11 @@ import type { NavigationSource } from "./archive-experience.js";
 import type { RemoteResult } from "./client-compat.js";
 import type { ReactNode, RefObject, AriaAttributes, HTMLAttributes } from "react";
 import { createDiscoveryTools, discoveryCss, discoveryZh, discoveryEn, discoveryRu, discoveryJa, discoveryEs, discoveryFr, discoveryDe, discoveryPt } from "./archive-discovery-ui.js";
-import { copySessionText, discoveryInvocations, matchesUpdatedRange, validUpdatedRange } from "./archive-discovery.js";
+import { copySessionText, discoveryInvocations, matchesQueryTokens, matchesUpdatedRange, validUpdatedRange } from "./archive-discovery.js";
 import { cacheRebuildInvocations } from "./cache-rebuild-contract.js";
 import { createCacheRebuildController } from "./cache-rebuild-client.js";
 import type { CacheRepairState } from "./cache-rebuild-client.js";
-import { allowArchivedNavigation, openArchivedConversation, formatArchiveNavigationError, ArchiveNavigationError, currentSessionId } from "./archive-experience.js";
+import { allowArchivedNavigation, openArchivedConversation, formatArchiveNavigationError, ArchiveNavigationError, currentSessionId, toggleRangeSelection } from "./archive-experience.js";
 import { setupSidebarEntry, ArchiveBundleConfigCard, ArchiveBundleConfigCardWrapper } from "./sidebar-entry.js";
 import type { FavoriteStarMode } from "./plugin-settings.js";
 import { resolveApiUrl } from "./api-base.js";
@@ -1012,7 +1012,7 @@ export function startArchiveClient(require: HostRequire) {
 		/**
 		* 归档管理设置页：集中处理筛选、多选、恢复、删除和原生会话导航。
 		*/
-		function ArchivedSessionsSection({ archiveSessions, archiveSession, sessionStore, workspaceStore, unarchiveSession, deleteSession, unarchiveSessions, deleteArchivedSessions, archivedSessionMetadata, openConversation, focusSessionWorkspace, viewState, close, t, diagnoseOrphanSubagents, cleanOrphanSubagents, diagnoseSessionCaches, rebuildSessionCaches, refreshCacheLists, searchSessionContent, searchArchivedContent, previewArchivedSession, favoriteSessions, setSessionFavorite, favoriteSync, organizeBatch, useSessionPendingInteraction, useSessionStatus }: ArchiveProps) {
+		function ArchivedSessionsSection({ archiveSessions, archiveSession, sessionStore, workspaceStore, unarchiveSession, deleteSession, unarchiveSessions, deleteArchivedSessions, archivedSessionMetadata, openConversation, focusSessionWorkspace, viewState, close, t, diagnoseOrphanSubagents, cleanOrphanSubagents, diagnoseSessionCaches, rebuildSessionCaches, refreshCacheLists, searchSessionContent, searchArchivedContent, previewArchivedSession, previewSession, exportSessionMarkdown, favoriteSessions, setSessionFavorite, favoriteSync, organizeBatch, useSessionPendingInteraction, useSessionStatus }: ArchiveProps) {
 			const sessions = (0, react.useSyncExternalStore)(sessionStore.subscribe, sessionStore.getSnapshot);
 			const workspaceState = (0, react.useSyncExternalStore)(workspaceStore.subscribe, workspaceStore.getSnapshot);
 			const [archiveTab, setArchiveTab] = (0, react.useState)(viewState?.archiveTab ?? "archived");
@@ -1252,6 +1252,54 @@ export function startArchiveClient(require: HostRequire) {
 					if (navigationActive.current) setNotice(t("details.copied"));
 				} catch (reason) { if (navigationActive.current) setError(typeof errorCode(reason) === "string" && String(errorCode(reason)).startsWith("copy.") ? t(String(errorCode(reason))) : errorMessage(reason)); }
 			};
+			const [exportBusy, setExportBusy] = (0, react.useState)(false);
+			const copyMarkdownForSession = typeof exportSessionMarkdown === "function" ? async (sessionId: string) => {
+				if (exportBusy) return;
+				setExportBusy(true); setError(null); setNotice(null);
+				try {
+					const exported = await exportSessionMarkdown({ sessionId });
+					await copySessionText(exported.markdown);
+					if (navigationActive.current) setNotice(t("details.copied"));
+				} catch (reason) {
+					if (navigationActive.current) {
+						const code = errorCode(reason);
+						setError(typeof code === "string" && code.startsWith("copy.") ? t(code) : errorMessage(reason));
+					}
+				} finally {
+					if (navigationActive.current) setExportBusy(false);
+				}
+			} : undefined;
+			const downloadMarkdownForSession = typeof exportSessionMarkdown === "function" ? async (sessionId: string) => {
+				if (exportBusy) return;
+				setExportBusy(true); setError(null); setNotice(null);
+				try {
+					const exported = await exportSessionMarkdown({ sessionId });
+					if (typeof document !== "undefined" && typeof Blob !== "undefined" && typeof URL?.createObjectURL === "function") {
+						const blob = new Blob([exported.markdown], { type: "text/markdown;charset=utf-8" });
+						const url = URL.createObjectURL(blob);
+						try {
+							const link = document.createElement("a");
+							link.href = url;
+							link.download = exported.filename;
+							link.rel = "noopener";
+							link.style.display = "none";
+							(document.body ?? document.documentElement)?.appendChild?.(link);
+							link.click();
+							link.remove?.();
+						} finally {
+							setTimeout(() => URL.revokeObjectURL(url), 1000);
+						}
+						if (navigationActive.current) setNotice(t("discovery.exportedMarkdown", { name: exported.filename }));
+					} else {
+						await copySessionText(exported.markdown);
+						if (navigationActive.current) setNotice(t("details.copied"));
+					}
+				} catch (reason) {
+					if (navigationActive.current) setError(errorMessage(reason));
+				} finally {
+					if (navigationActive.current) setExportBusy(false);
+				}
+			} : undefined;
 			const sortedGroups = (0, react.useMemo)(() => sortArchivedGroups(groups, sortBy, createdAtById, t, isArchived ? workspaceState.archivedSessionIds : undefined), [groups, sortBy, createdAtById, t, isArchived, workspaceState.archivedSessionIds]);
 			(0, react.useEffect)(() => {
 				// 归档名单在批量删除中会逐条变化。忙碌时不重读，结束后再补一次。
@@ -1282,20 +1330,23 @@ export function startArchiveClient(require: HostRequire) {
             const searchIds = react.useMemo(() => candidateGroups.flatMap(group => group.sessions.map(session => session.id)), [candidateGroups]);
             const contentSearch = useArchiveSearch(searchIds, query, contentEnabled, searchSessionContent ?? searchArchivedContent, sessions.byId);
             const contentMatches = react.useMemo(() => new Map(contentSearch.items.map(item => [item.sessionId, item])), [contentSearch.items]);
-            const preview = useArchivePreview(previewArchivedSession, isArchived ? workspaceState.archivedSessionIds : []);
+            const activePreviewHandler = isArchived ? previewArchivedSession : previewSession;
+            const preview = useArchivePreview(activePreviewHandler, isArchived ? workspaceState.archivedSessionIds : eligibleIds);
 			const canPreview = isArchived && typeof previewArchivedSession === "function";
+			const canMenuPreview = typeof activePreviewHandler === "function";
 			const rowAction = t(canPreview ? "discovery.preview" : "archives.openSession");
 			const archiveAction = t(isArchived ? "archives.restore" : "archives.archiveSelected");
 			const openRow = (session: ClientSession) => canPreview ? preview.open(session, query) : viewConversation(session);
             const normalizedQuery = query.trim().toLocaleLowerCase();
             const filteredGroups = react.useMemo(() => !normalizedQuery ? candidateGroups : candidateGroups.map(group => ({
-				...group, sessions: group.sessions.filter(session => displayTitle(session, t).toLocaleLowerCase().includes(normalizedQuery) || contentMatches.has(session.id))
-			})).filter(group => group.sessions.length), [candidateGroups, normalizedQuery, contentMatches, t]);
+				...group, sessions: group.sessions.filter(session => matchesQueryTokens(displayTitle(session, t), query) || contentMatches.has(session.id))
+			})).filter(group => group.sessions.length), [candidateGroups, normalizedQuery, query, contentMatches, t]);
             const idleOptions = { days: Number(idleDays), now: Date.now(), favorites: favoriteSet, pending: uiFacts.pending };
             const idleCandidates = !isArchived && favoritesReady && organizeBatch
                 ? filteredGroups.flatMap(group => group.sessions.filter(session => idleArchiveCandidate(session, idleOptions)).map(session => session.id))
                 : [];
 			const visibleSessionIds = (0, react.useMemo)(() => archivedSessionIdsInGroups(filteredGroups), [filteredGroups]);
+			const totalTabCount = (0, react.useMemo)(() => groups.reduce((sum, group) => sum + group.sessions.length, 0), [groups]);
 			const selectedSessionIdSet = (0, react.useMemo)(() => new Set(selectedSessionIds), [selectedSessionIds]);
 			const undoableArchiveCount = (0, react.useMemo)(() => {
 				const archived = new Set(workspaceState.archivedSessionIds);
@@ -1303,15 +1354,43 @@ export function startArchiveClient(require: HostRequire) {
 			}, [lastArchive, workspaceState.archivedSessionIds]);
 			const selectedVisibleCount = visibleSessionIds.filter((sessionId) => selectedSessionIdSet.has(sessionId)).length;
 			const allVisibleSelected = visibleSessionIds.length > 0 && selectedVisibleCount === visibleSessionIds.length;
+			const lastSelectionAnchorRef = (0, react.useRef)<string | null>(null);
+			const shiftSelectRef = (0, react.useRef)(false);
 			(0, react.useEffect)(() => {
 				setSelectedSessionIds((current) => pruneArchivedSelection(current, eligibleIds));
+				lastSelectionAnchorRef.current = null;
 			}, [eligibleIds]);
 			const toggleSessionSelection = (sessionId: string, checked: boolean) => {
-				setSelectedSessionIds((current) => toggleArchivedSelection(current, [sessionId], checked));
+				const useRange = shiftSelectRef.current;
+				shiftSelectRef.current = false;
+				setSelectedSessionIds((current) => toggleRangeSelection(current, visibleSessionIds, lastSelectionAnchorRef.current, sessionId, checked, useRange));
+				lastSelectionAnchorRef.current = sessionId;
 			};
 			const toggleVisibleSelection = (checked: boolean) => {
 				setSelectedSessionIds((current) => toggleArchivedSelection(current, visibleSessionIds, checked));
 			};
+			const previewIndex = preview.target ? visibleSessionIds.indexOf(preview.target.session.id) : -1;
+			const stepPreviewSession = (delta: number) => {
+				if (previewIndex < 0) return;
+				const nextId = visibleSessionIds[previewIndex + delta];
+				const nextSession = nextId ? sessions.byId[nextId] : undefined;
+				if (nextSession) preview.open(nextSession, query);
+			};
+			(0, react.useEffect)(() => {
+				if (!preview.target || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+				const onPreviewNavKey = (event: KeyboardEvent) => {
+					if (!event.altKey || event.ctrlKey || event.metaKey) return;
+					if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+						event.preventDefault();
+						stepPreviewSession(-1);
+					} else if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+						event.preventDefault();
+						stepPreviewSession(1);
+					}
+				};
+				window.addEventListener("keydown", onPreviewNavKey);
+				return () => window.removeEventListener("keydown", onPreviewNavKey);
+			}, [preview.target, previewIndex, visibleSessionIds, query]);
 			const onUnarchive = (sessionId: string) => {
 				if (busy || unarchivingSessionIdsRef.current.has(sessionId)) return;
 				unarchivingSessionIdsRef.current.add(sessionId);
@@ -1468,23 +1547,95 @@ export function startArchiveClient(require: HostRequire) {
 				setSearchScope("content");
 				setSortBy("updated");
 			};
+			const allFilteredCollapsed = filteredGroups.length > 0 && filteredGroups.every(group => collapsedGroups.has(group.key));
+			const toggleAllGroups = () => {
+				setCollapsedGroups(previous => {
+					const next = new Set(previous);
+					if (allFilteredCollapsed) {
+						for (const group of filteredGroups) next.delete(group.key);
+					} else {
+						for (const group of filteredGroups) next.add(group.key);
+					}
+					return next;
+				});
+			};
+			const sortOptions = [...(isArchived ? [{ value: "archived", label: t("archives.sortArchived") }] : []),
+				{ value: "updated", label: t("archives.sortUpdated") }, { value: "created", label: t("archives.sortCreated") },
+				{ value: "alphabetical", label: t("archives.sortAlphabetical") }];
+			const activeChips: { key: string; label: string; onRemove(): void }[] = [];
+			if (favoritesOnly) activeChips.push({ key: "favorites", label: `★ ${t("organizer.favoritesOnly")}`, onRemove: () => setFavoritesOnly(false) });
+			if (project !== "all") {
+				const selectedGroupTitle = sortedGroups.find(group => group.key === project)?.title ?? project;
+				activeChips.push({ key: "project", label: selectedGroupTitle, onRemove: () => setProject("all") });
+			}
+			if (dateActive) {
+				const rangeLabel = dateFrom && dateTo ? `${dateFrom} – ${dateTo}` : dateFrom ? `${dateFrom} –` : `– ${dateTo}`;
+				activeChips.push({ key: "date", label: rangeLabel, onRemove: () => { setDateFrom(""); setDateTo(""); } });
+			}
+			if (searchScope !== "content") {
+				activeChips.push({ key: "scope", label: t("discovery.titleOnly"), onRemove: () => setSearchScope("content") });
+			}
+			if (sortBy !== "updated") {
+				const currentSortLabel = sortOptions.find(opt => opt.value === sortBy)?.label ?? sortBy;
+				activeChips.push({ key: "sort", label: currentSortLabel, onRemove: () => setSortBy("updated") });
+			}
 			const filterField = (label: string, control: ReactNode) =>
 				h("div", { className: "dsham_filterField" }, h("span", { className: "dsham_fieldLabel", "aria-hidden": true }, label), control);
 			const searchToolbar = h("div", { className: "dsham_settingsToolbar" },
 				h("div", { className: "dsham_settingsSearch" },
-					h(_deepseek_ai_dsh_client_ui_primitives.Input, {
-						id: "dsham-search-input", className: "dsham_searchField", type: "search",
-						icon: h(_deepseek_ai_dsh_client_ui_primitives.IconSearchOutlineMedium, { size: 16 }),
-						autoComplete: "off", spellCheck: false, maxLength: 200, value: query,
-						onChange: (event: { target: { value: string } }) => setQuery(event.target.value),
-						placeholder: t(contentEnabled ? "discovery.searchPlaceholder" : isArchived ? "archives.searchPlaceholder" : "archives.searchUnarchived"),
-						"aria-label": t(contentEnabled ? "discovery.searchPlaceholder" : isArchived ? "archives.searchPlaceholder" : "archives.searchUnarchived")
-					}),
-					h(_deepseek_ai_dsh_client_ui_primitives.Button, {
-						variant: "outline", size: "sm", className: "dsham_filterToggle", "aria-expanded": filtersOpen,
-						onClick: () => setFiltersOpen(value => !value)
-					}, t("archives.filters"), activeFilterCount > 0 && h("span", { className: "dsham_filterCount" }, activeFilterCount),
-					h(filtersOpen ? _deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineMedium : _deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutlineMedium, { size: 12 }))),
+					h("div", { className: "dsham_searchFieldWrap" },
+						h(_deepseek_ai_dsh_client_ui_primitives.Input, {
+							id: "dsham-search-input", className: "dsham_searchField", type: "search",
+							icon: h(_deepseek_ai_dsh_client_ui_primitives.IconSearchOutlineMedium, { size: 16 }),
+							autoComplete: "off", spellCheck: false, maxLength: 200, value: query,
+							onChange: (event: { target: { value: string } }) => setQuery(event.target.value),
+							placeholder: t(contentEnabled ? "discovery.searchPlaceholder" : isArchived ? "archives.searchPlaceholder" : "archives.searchUnarchived"),
+							"aria-label": t(contentEnabled ? "discovery.searchPlaceholder" : isArchived ? "archives.searchPlaceholder" : "archives.searchUnarchived")
+						}),
+						!query && h("kbd", { className: "dsham_searchKbd", "aria-hidden": true }, "/")),
+					h("div", { className: "dsham_toolbarQuickActions" },
+						h(_deepseek_ai_dsh_client_ui_primitives.Button, {
+							id: "dsham-quick-favorites",
+							variant: "outline",
+							size: "sm",
+							className: "dsham_quickPill" + (favoritesOnly ? " is-active" : ""),
+							"aria-pressed": favoritesOnly,
+							"aria-label": t("organizer.favoritesOnly"),
+							title: t("organizer.favoritesOnly"),
+							disabled: busy || favoriteBusy || !favoritesReady,
+							onClick: () => setFavoritesOnly(value => !value)
+						}, h("svg", { viewBox: "0 0 16 16", width: 14, height: 14, fill: favoritesOnly ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinejoin: "round", "aria-hidden": true, children: h("path", { d: STAR_PATH }) })),
+						filteredGroups.length > 1 && h(_deepseek_ai_dsh_client_ui_primitives.Button, {
+							id: "dsham-toggle-all-groups",
+							variant: "outline",
+							size: "sm",
+							className: "dsham_quickPill",
+							"aria-label": t(allFilteredCollapsed ? "archives.expandAll" : "archives.collapseAll"),
+							title: t(allFilteredCollapsed ? "archives.expandAll" : "archives.collapseAll"),
+							disabled: busy,
+							onClick: toggleAllGroups
+						}, h(allFilteredCollapsed ? _deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutlineMedium : _deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineMedium, { size: 14 })),
+						h(_deepseek_ai_dsh_client_ui_primitives.Button, {
+							variant: "outline", size: "sm", className: "dsham_filterToggle", "aria-expanded": filtersOpen,
+							onClick: () => setFiltersOpen(value => !value)
+						}, t("archives.filters"), activeFilterCount > 0 && h("span", { className: "dsham_filterCount" }, activeFilterCount),
+						h(filtersOpen ? _deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineMedium : _deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutlineMedium, { size: 12 })))),
+				activeChips.length > 0 && !filtersOpen && h("div", { className: "dsham_activeChips", role: "group", "aria-label": t("archives.filters") },
+					...activeChips.map(chip => h("button", {
+						key: chip.key,
+						type: "button",
+						className: "dsham_activeChip",
+						disabled: busy,
+						onClick: chip.onRemove,
+						title: t("discovery.clear")
+					}, h("span", null, chip.label), h("span", { className: "dsham_activeChipClose", "aria-hidden": true }, "×"))),
+					activeChips.length > 1 && h("button", {
+						key: "reset-all",
+						type: "button",
+						className: "dsham_activeChipReset",
+						disabled: busy,
+						onClick: resetFilters
+					}, t("discovery.clear"))),
 				h("div", { className: "dsham_filterPanel", hidden: !filtersOpen, role: "group", "aria-label": t("archives.filters") },
 					filtersOpen && h(react.Fragment, null,
 						filterField(t("archives.projectFilter"), h(ArchiveFilterSelect, {
@@ -1503,9 +1654,7 @@ export function startArchiveClient(require: HostRequire) {
 						})),
 						filterField(t("archives.sortLabel"), h(ArchiveFilterSelect, {
 							id: "dsham-sort-filter", "aria-label": t("archives.sortLabel"), value: sortBy, disabled: busy,
-							options: [...(isArchived ? [{ value: "archived", label: t("archives.sortArchived") }] : []),
-								{ value: "updated", label: t("archives.sortUpdated") }, { value: "created", label: t("archives.sortCreated") },
-								{ value: "alphabetical", label: t("archives.sortAlphabetical") }],
+							options: sortOptions,
 							onChange: setSortBy
 						})),
 						h("div", { className: "dsham_filterActions" },
@@ -1517,28 +1666,58 @@ export function startArchiveClient(require: HostRequire) {
 							activeFilterCount > 0 && h(_deepseek_ai_dsh_client_ui_primitives.Button, {
 								id: "dsham-reset-filters", variant: "ghost", size: "sm", onClick: resetFilters, disabled: busy
 							}, t("discovery.clear"))))));
-			const renderRow = (session: ClientSession) => (0, react_jsx_runtime.jsxs)("div", {
+			const renderRow = (session: ClientSession) => {
+				const rowMatch = contentMatches.get(session.id);
+				const hitCount = rowMatch?.hitCount ?? 0;
+				const rowTitle = displayTitle(session, t);
+				return (0, react_jsx_runtime.jsxs)("div", {
                   className: "dsham_settingsRow",
                   "data-archive-session": session.id,
                   "data-selected": selectedSessionIdSet.has(session.id),
                   children: [
-                    (0, react_jsx_runtime.jsx)("label", { className: "dsham_rowCheck", children: (0, react_jsx_runtime.jsx)(ArchiveSelectionCheckbox, { checked: selectedSessionIdSet.has(session.id), disabled: busy, label: t("archives.selectSession", { name: displayTitle(session, t) }), onChange: (event) => toggleSessionSelection(session.id, event.target.checked) }) }),
+                    (0, react_jsx_runtime.jsx)("label", {
+                      className: "dsham_rowCheck",
+                      onMouseDown: (event: { shiftKey?: boolean }) => { shiftSelectRef.current = Boolean(event?.shiftKey); },
+                      children: (0, react_jsx_runtime.jsx)(ArchiveSelectionCheckbox, { checked: selectedSessionIdSet.has(session.id), disabled: busy, label: t("archives.selectSession", { name: rowTitle }), onChange: (event) => toggleSessionSelection(session.id, event.target.checked) })
+                    }),
                     (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsContent", children: [
-                      (0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsham_settingsTitleLink", title: displayTitle(session, t), "aria-label": rowAction + t("common.separator") + displayTitle(session, t), disabled: busy || unarchivingSessionIds.has(session.id), onClick: () => openRow(session), children: react.createElement(HighlightedText, { text: displayTitle(session, t), query }) }),
-                      (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsMeta", children: [archiveTimeLabel(session.updatedAt, t)] }), contentMatches.has(session.id) && react.createElement("button", { type: "button", className: "dsham_settingsSnippet", disabled: busy, title: rowAction, onClick: () => openRow(session) }, react.createElement(HighlightedText, { text: contentMatches.get(session.id)?.snippet ?? "", query }))
+                      (0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsham_settingsTitleLink", title: rowTitle, "aria-label": rowAction + t("common.separator") + rowTitle, disabled: busy || unarchivingSessionIds.has(session.id), onClick: () => openRow(session), children: react.createElement(HighlightedText, { text: rowTitle, query, allowTokenFallback: true }) }),
+                      (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsMeta", children: [
+                        archiveTimeLabel(session.updatedAt, t),
+                        hitCount > 0 && (0, react_jsx_runtime.jsx)("span", { className: "dsham_hitBadge", children: t("discovery.hitCount", { n: hitCount }) })
+                      ] }),
+                      rowMatch !== undefined && react.createElement("button", { type: "button", className: "dsham_settingsSnippet", disabled: busy, title: t(canMenuPreview ? "discovery.preview" : "archives.openSession"), onClick: () => canMenuPreview ? preview.open(session, query) : openRow(session) }, react.createElement(HighlightedText, { text: rowMatch.snippet ?? "", query, allowTokenFallback: true }))
                     ] }),
                     (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsActions", children: [
-                      typeof setSessionFavorite === "function" && settingsButton({ variant: "outline", className: "dsham_iconAction" + (favoriteSet.has(session.id) ? " dsham_favoriteOn" : ""), title: t(favoriteSet.has(session.id) ? "organizer.unfavorite" : "organizer.favorite"), "aria-pressed": favoriteSet.has(session.id), "aria-label": t(favoriteSet.has(session.id) ? "organizer.unfavorite" : "organizer.favorite") + t("common.separator") + displayTitle(session, t), disabled: busy || favoriteBusy || !favoritesReady, onClick: () => toggleFavorite(session.id), children: (0, react_jsx_runtime.jsx)("svg", { viewBox: "0 0 16 16", width: 16, height: 16, fill: favoriteSet.has(session.id) ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinejoin: "round", "aria-hidden": true, style: { display: "block" }, children: (0, react_jsx_runtime.jsx)("path", { d: STAR_PATH }) }) }),
+                      typeof setSessionFavorite === "function" ? settingsButton({ variant: "outline", className: "dsham_iconAction" + (favoriteSet.has(session.id) ? " dsham_favoriteOn" : ""), title: t(favoriteSet.has(session.id) ? "organizer.unfavorite" : "organizer.favorite"), "aria-pressed": favoriteSet.has(session.id), "aria-label": t(favoriteSet.has(session.id) ? "organizer.unfavorite" : "organizer.favorite") + t("common.separator") + rowTitle, disabled: busy || favoriteBusy || !favoritesReady, onClick: () => toggleFavorite(session.id), children: (0, react_jsx_runtime.jsx)("svg", { viewBox: "0 0 16 16", width: 16, height: 16, fill: favoriteSet.has(session.id) ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinejoin: "round", "aria-hidden": true, style: { display: "block" }, children: (0, react_jsx_runtime.jsx)("path", { d: STAR_PATH }) }) }) : null,
+                      !isArchived && canMenuPreview ? settingsButton({
+                        variant: "outline", className: "dsham_iconAction",
+                        title: t("discovery.preview"), "aria-label": t("discovery.preview") + t("common.separator") + rowTitle,
+                        disabled: busy,
+                        onClick: () => preview.open(session, query),
+                        icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconBrowseOutlineMedium, { size: 16 })
+                      }) : null,
                       settingsButton({
                         variant: "outline", className: "dsham_rowAction",
                         title: archiveAction, "aria-label": archiveAction, children: archiveAction,
                         disabled: busy || unarchivingSessionIds.has(session.id),
                         onClick: () => isArchived ? onUnarchive(session.id) : performArchive([session.id])
                       }),
-                      isArchived && (0, react_jsx_runtime.jsx)(ArchivedSessionMenu, { busy: busy || unarchivingSessionIds.has(session.id), t, title: displayTitle(session, t), onCopyId: () => copyId(session), onPreview: typeof previewArchivedSession === "function" ? () => preview.open(session, query) : undefined, onRestoreOpen: () => viewConversation(session, true), onDelete: () => requestDelete({ kind: "session", session }) })
+                      isArchived || canMenuPreview || exportSessionMarkdown !== undefined ? (0, react_jsx_runtime.jsx)(ArchivedSessionMenu, {
+                        busy: busy || unarchivingSessionIds.has(session.id),
+                        t,
+                        title: rowTitle,
+                        onCopyId: () => copyId(session),
+                        onPreview: canMenuPreview ? () => preview.open(session, query) : undefined,
+                        onCopyMarkdown: copyMarkdownForSession ? () => copyMarkdownForSession(session.id) : undefined,
+                        onExportMarkdown: downloadMarkdownForSession ? () => downloadMarkdownForSession(session.id) : undefined,
+                        onRestoreOpen: isArchived ? () => viewConversation(session, true) : undefined,
+                        onDelete: isArchived ? () => requestDelete({ kind: "session", session }) : undefined
+                      }) : null
                     ] })
                   ]
                 }, session.id);
+			};
 			const renderGroup = (group: ArchivedGroup, rows: ReactNode) => {
 					const target = archivedBatchTargetForGroup(group.key);
 					const completeIds = () => groups.find(item => item.key === group.key)?.sessions.map(session => session.id) ?? [];
@@ -1563,9 +1742,24 @@ export function startArchiveClient(require: HostRequire) {
 					scopeKey: JSON.stringify([archiveTab, project, sortBy, query, searchScope, favoritesOnly, dateFrom, dateTo]),
 				})
 				: filteredGroups.map(group => renderGroup(group, collapsedGroups.has(group.key) ? null : group.sessions.map(renderRow)));
+			const onSectionKeyDown = (event: { key?: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; target?: unknown; currentTarget?: unknown; preventDefault?(): void }) => {
+				const el = event.target as HTMLElement | null;
+				const inField = Boolean(el?.closest?.("input, textarea, select, [contenteditable='true'], dialog[open]"));
+				if (inField) return;
+				if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+					const rootEl = event.currentTarget as HTMLElement | null;
+					const input = rootEl?.querySelector?.<HTMLInputElement>("#dsham-search-input");
+					if (input && !input.disabled) {
+						event.preventDefault?.();
+						input.focus();
+						input.select?.();
+					}
+				}
+			};
 			return (0, react_jsx_runtime.jsxs)("section", {
 				className: "dsham_settings",
 				"aria-label": t("archives.title"),
+				onKeyDown: onSectionKeyDown,
 				children: [(0, react_jsx_runtime.jsx)("style", { children: ARCHIVE_TABS_CSS + ARCHIVE_SETTINGS_CSS + ARCHIVE_SETTINGS_BATCH_CSS + ARCHIVE_SETTINGS_SELECTION_CSS }), (0, react_jsx_runtime.jsxs)("div", {
 					// 设置页使用独立布局容器，避免被 Codex UI 的会话 header 页签适配器识别。
 					className: "dsham_settingsHeader",
@@ -1578,7 +1772,8 @@ export function startArchiveClient(require: HostRequire) {
 								className: "dsham_tabLabel",
 								children: [
 									(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconArchiveOutlineMedium, { size: 14 }),
-									(0, react_jsx_runtime.jsx)("span", { children: t("archives.tab.archived") })
+									(0, react_jsx_runtime.jsx)("span", { children: t("archives.tab.archived") }),
+									isArchived && totalTabCount > 0 && (0, react_jsx_runtime.jsx)("span", { className: "dsham_tabCount", children: totalTabCount })
 								]
 							}),
 							id: "dsham-tab-archived",
@@ -1590,7 +1785,8 @@ export function startArchiveClient(require: HostRequire) {
 								className: "dsham_tabLabel",
 								children: [
 									(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconFolderCloseMedium, { size: 14 }),
-									(0, react_jsx_runtime.jsx)("span", { children: t("archives.tab.unarchived") })
+									(0, react_jsx_runtime.jsx)("span", { children: t("archives.tab.unarchived") }),
+									!isArchived && totalTabCount > 0 && (0, react_jsx_runtime.jsx)("span", { className: "dsham_tabCount", children: totalTabCount })
 								]
 							}),
 							id: "dsham-tab-unarchived",
@@ -1607,7 +1803,16 @@ export function startArchiveClient(require: HostRequire) {
 					onArchive: isArchived ? undefined : () => requestArchive([...selectedSessionIds]),
 					onRestore: onSelectedUnarchive,
 					onDelete: () => requestDelete({ kind: "batch", target: { scope: "sessions", sessionIds: selectedSessionIds }, count: selectedSessionIds.length })
-				}), groups.length === 0 ? (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsEmpty", children: t(isArchived ? "archives.empty" : "archives.emptyUnarchived") }) : filteredGroups.length === 0 ? (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsEmpty", children: contentSearch.status === "loading" || contentSearch.status === "error" || contentSearch.failures.length ? null : t("archives.emptyFiltered") }) : groupRows, renderOrganizer("tools"), react.createElement(SettingsModal, {
+				}), groups.length === 0 ? (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsEmpty", children: t(isArchived ? "archives.empty" : "archives.emptyUnarchived") }) : filteredGroups.length === 0 ? (0, react_jsx_runtime.jsxs)("div", {
+					className: "dsham_settingsEmpty",
+					children: [
+						contentSearch.status === "loading" || contentSearch.status === "error" || contentSearch.failures.length ? null : (0, react_jsx_runtime.jsx)("p", { className: "dsham_emptyText", children: t("archives.emptyFiltered") }),
+						!(contentSearch.status === "loading" || contentSearch.status === "error" || contentSearch.failures.length) && (activeFilterCount > 0 || Boolean(query.trim())) && (0, react_jsx_runtime.jsx)("div", {
+							className: "dsham_emptyActions",
+							children: settingsButton({ disabled: busy, onClick: () => { setQuery(""); resetFilters(); }, children: t("discovery.clear") })
+						})
+					]
+				}) : groupRows, renderOrganizer("tools"), react.createElement(SettingsModal, {
                     width: 900,
                     className: "dsham_modalWide",
                     returnSessionId: preview.target?.session.id,
@@ -1615,8 +1820,75 @@ export function startArchiveClient(require: HostRequire) {
                     open: preview.target !== null,
                     onClose: preview.close,
                     title: preview.target ? displayTitle(preview.target.session, t) : t("discovery.preview"),
-                    footer: modalFooterButton({ variant: "primary", disabled: busy, onClick: () => { if (preview.target) { const session = preview.target.session; preview.close(); return viewConversation(session); } }, children: t("discovery.openFull") }),
-                    children: react.createElement(PreviewContent, { preview, t, MarkdownText: _deepseek_ai_dsh_client_ui_primitives.MarkdownText })
+                    footer: (0, react_jsx_runtime.jsxs)("div", {
+                        className: "dsham_previewModalFooterBar",
+                        children: [
+                            previewIndex >= 0 && visibleSessionIds.length > 1
+                                ? (0, react_jsx_runtime.jsxs)("div", {
+                                    className: "dsham_previewSessionNav",
+                                    children: [
+                                        settingsButton({
+                                            variant: "outline",
+                                            disabled: busy || previewIndex <= 0,
+                                            title: `${t("discovery.prevSession")} (Alt+↑)`,
+                                            "aria-label": t("discovery.prevSession"),
+                                            onClick: () => stepPreviewSession(-1),
+                                            children: "←"
+                                        }),
+                                        (0, react_jsx_runtime.jsx)("span", {
+                                            className: "dsham_previewSessionPos",
+                                            children: `${previewIndex + 1} / ${visibleSessionIds.length}`
+                                        }),
+                                        settingsButton({
+                                            variant: "outline",
+                                            disabled: busy || previewIndex >= visibleSessionIds.length - 1,
+                                            title: `${t("discovery.nextSession")} (Alt+↓)`,
+                                            "aria-label": t("discovery.nextSession"),
+                                            onClick: () => stepPreviewSession(1),
+                                            children: "→"
+                                        })
+                                    ]
+                                })
+                                : (0, react_jsx_runtime.jsx)("span", {}),
+                            (0, react_jsx_runtime.jsxs)("div", {
+                                className: "dsham_previewModalPrimaryBtns",
+                                children: [
+                                    isArchived && preview.target && modalFooterButton({
+                                        variant: "outline",
+                                        disabled: busy,
+                                        onClick: () => {
+                                            if (preview.target) {
+                                                const session = preview.target.session;
+                                                preview.close();
+                                                return viewConversation(session, true);
+                                            }
+                                        },
+                                        children: t("archives.restoreOpen")
+                                    }),
+                                    modalFooterButton({
+                                        variant: "primary",
+                                        disabled: busy,
+                                        onClick: () => {
+                                            if (preview.target) {
+                                                const session = preview.target.session;
+                                                preview.close();
+                                                return viewConversation(session);
+                                            }
+                                        },
+                                        children: t("discovery.openFull")
+                                    })
+                                ]
+                            })
+                        ]
+                    }),
+                    children: react.createElement(PreviewContent, {
+                        preview,
+                        t,
+                        MarkdownText: _deepseek_ai_dsh_client_ui_primitives.MarkdownText,
+                        exportBusy,
+                        onCopyMarkdown: preview.target && copyMarkdownForSession ? () => { if (preview.target) void copyMarkdownForSession(preview.target.session.id); } : undefined,
+                        onExportMarkdown: preview.target && downloadMarkdownForSession ? () => { if (preview.target) void downloadMarkdownForSession(preview.target.session.id); } : undefined,
+                    })
                 }), (0, react_jsx_runtime.jsx)(SettingsModal, {
 					t,
 					open: archiveTarget !== null,
@@ -1916,7 +2188,8 @@ export function startArchiveClient(require: HostRequire) {
 			".dsham_archiveTabs [role=tab]:hover{color:var(--dsw-alias-label-primary)!important}",
 			".dsham_archiveTabs [role=tab][aria-selected=\"true\"]{color:var(--dsw-alias-label-primary)!important;font-weight:600!important}",
 			".dsham_tabLabel{display:inline-flex;align-items:center;justify-content:center;gap:6px}",
-			".dsham_tabLabel svg{flex:none;display:block}"
+			".dsham_tabLabel svg{flex:none;display:block}",
+			".dsham_tabCount{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:500;line-height:1;font-variant-numeric:tabular-nums}"
 		].join("");
 		// 设置导航图标：100% 对齐 dshmarket 规范，采用纯属性标记 + CSS ::before 伪元素，禁止 DOM prepend 注入避免移动端文字重叠
 		const SETTINGS_NAV_ICON_MARKER = "data-dsham-nav-icon";
@@ -2064,13 +2337,26 @@ export function startArchiveClient(require: HostRequire) {
 			".dsham_settings{container-type:inline-size;min-width:0;box-sizing:border-box;width:100%;padding:0 0 32px;color:var(--dsw-alias-label-primary)}",
 			".dsham_settingsHeader{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;margin:0 0 14px}",
 			".dsham_settingsHeader h2{margin:0;min-width:0;color:var(--dsw-alias-label-primary);font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.35px;overflow-wrap:anywhere}",
-			".dsham_settingsHeader > div{flex:0 1 260px;min-width:0}",
-			".dsham_settingsToolbar{display:grid;gap:10px;margin-bottom:12px;min-width:0}",
+			".dsham_settingsHeader > div{flex:0 1 288px;min-width:0}",
+			".dsham_settingsToolbar{display:grid;gap:8px;margin-bottom:12px;min-width:0}",
 			".dsham_settingsSearch{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-width:0}",
+			".dsham_searchFieldWrap{position:relative;display:flex;align-items:center;min-width:0;width:100%}",
 			".dsham_settingsSearch .dsham_searchField{min-width:0;width:100%;box-sizing:border-box}",
 			".dsham_settingsSearch .dsham_searchField input::placeholder{color:var(--dsw-alias-label-secondary);opacity:1}",
+			".dsham_searchKbd{position:absolute;inset-inline-end:8px;top:50%;transform:translateY(-50%);pointer-events:none;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:4px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1}",
+			".dsham_searchFieldWrap:focus-within .dsham_searchKbd{opacity:0}",
+			".dsham_toolbarQuickActions{display:inline-flex;align-items:center;gap:6px;flex:none}",
+			".dsham_quickPill{min-width:32px;min-height:32px;padding-inline:8px!important;display:inline-flex;align-items:center;justify-content:center}",
+			".dsham_quickPill.is-active{color:#e8b931!important;border-color:#e8b931!important}",
 			".dsham_settingsSearch .dsham_filterToggle{box-sizing:border-box;min-height:32px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}",
 			".dsham_filterCount{min-width:1.5em;padding:0 4px;border-radius:6px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);font-size:11px;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}",
+			".dsham_activeChips{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}",
+			".dsham_activeChip{display:inline-flex;align-items:center;gap:5px;max-width:220px;height:24px;padding:0 8px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;line-height:1;cursor:pointer;font-variant-numeric:tabular-nums;transition:background-color 150ms ease,border-color 150ms ease}",
+			".dsham_activeChip>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+			".dsham_activeChip:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-border-l3)}",
+			".dsham_activeChipClose{color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:1}",
+			".dsham_activeChipReset{border:0;background:transparent;padding:2px 6px;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;cursor:pointer;border-radius:4px}",
+			".dsham_activeChipReset:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}",
 			".dsham_filterPanel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;padding:12px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,10px)}",
 			".dsham_filterPanel[hidden]{display:none}",
 			".dsham_filterField{display:grid;gap:4px;align-content:start;min-width:0}",
@@ -2088,19 +2374,28 @@ export function startArchiveClient(require: HostRequire) {
 			".dsham_settingsGroupHeading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px;padding:0 10px;margin:0;user-select:none}",
 			".dsham_settingsGroupTitle{display:flex;align-items:center;gap:8px;min-width:0;margin:0;color:var(--dsw-alias-label-primary);font-size:13px;font-weight:600}",
 			".dsham_settingsGroupTitle svg{flex:none;color:var(--dsw-alias-label-secondary)}",
-			".dsham_settingsCount{flex:none;color:var(--dsw-alias-label-tertiary);font-size:12px}",
+			".dsham_settingsCount{flex:none;color:var(--dsw-alias-label-tertiary);font-size:12px;font-variant-numeric:tabular-nums}",
 			".dsham_settingsList{display:grid;overflow:hidden;border:0;border-top:1px solid var(--dsw-alias-border-l2);border-radius:0;background:transparent}",
 			".dsham_settingsList[hidden]{display:none!important;border:0!important}",
-			".dsham_settingsRow{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:46px;padding:4px 10px;border-bottom:1px solid var(--dsw-alias-border-l2)}",
+			".dsham_settingsRow{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:46px;padding:4px 10px;border-bottom:1px solid var(--dsw-alias-border-l2);transition:background-color 120ms ease}",
 			".dsham_settingsRow:last-child{border-bottom:0}",
 			".dsham_rowBlock{display:grid;min-width:0}.dsham_rowBlock:not(:last-child)>.dsham_settingsRow:last-child{border-bottom:1px solid var(--dsw-alias-border-l2)}",
 			".dsham_rowCheck{display:grid;place-items:center;align-self:stretch;cursor:pointer}",
 			".dsham_rowAction{min-height:30px;padding-inline:9px;white-space:nowrap}",
 			"@media(pointer:coarse){.dsham_rowAction{min-height:40px}}",
 			".dsham_settingsContent{min-width:0;flex:1}",
-			".dsham_settingsMeta{margin-top:2px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:16px}",
+			".dsham_settingsMeta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:2px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:16px;font-variant-numeric:tabular-nums}",
+			".dsham_hitBadge{display:inline-flex;align-items:center;padding:0 6px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-state-business-primary);font-size:11px;font-weight:500;line-height:16px;font-variant-numeric:tabular-nums}",
 			".dsham_settingsActions{display:flex;align-items:center;gap:4px;flex:none}",
-			".dsham_settingsEmpty{padding:28px 8px;color:var(--dsw-alias-label-secondary);text-align:center}",
+			".dsham_settingsEmpty{display:grid;justify-items:center;gap:10px;padding:32px 12px;color:var(--dsw-alias-label-secondary);text-align:center}",
+			".dsham_emptyText{margin:0;font-size:13px;line-height:20px}",
+			".dsham_emptyActions{display:flex;align-items:center;justify-content:center}",
+			".dsham_previewModalFooterBar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;flex-wrap:wrap}",
+			".dsham_previewSessionNav{display:inline-flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}",
+			".dsham_previewSessionPos{font-size:12px;color:var(--dsw-alias-label-secondary);padding:0 4px}",
+			".dsham_previewModalPrimaryBtns{display:inline-flex;align-items:center;gap:8px;margin-inline-start:auto}",
+			".dsham_toastFallback{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:1300;padding:8px 16px;border-radius:var(--dsw-radius-sm,8px);border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2,Canvas);color:var(--dsw-alias-label-primary);font-size:13px;box-shadow:var(--dsw-elevation-prominent,0 8px 24px rgba(0,0,0,.28))}",
+			".dsham_toastFallback[data-tone=danger]{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}",
 			".dsham_settingsError{margin-top:10px;color:var(--dsw-alias-state-error-primary);font-size:12px;white-space:pre-line}",
 			"@container(max-width:520px){.dsham_settingsHeader{margin-bottom:16px}.dsham_settingsGroup{margin-bottom:10px}.dsham_settingsRow{padding:4px 8px}.dsham_settingsActions{gap:2px}}"
 		].join("");
@@ -2206,12 +2501,27 @@ export function startArchiveClient(require: HostRequire) {
 			});
 		}
 		/** 会话行上的更多操作，弹出层用宿主 Menu。 */
-		function ArchivedSessionMenu({ busy, title, t, onPreview, onRestoreOpen, onDelete, onCopyId }: { busy: boolean; title: string; t: Translate; onPreview?: () => void; onRestoreOpen?: () => void; onDelete?: () => void; onCopyId?: () => void }) {
+		function ArchivedSessionMenu({ busy, title, t, onPreview, onRestoreOpen, onCopyMarkdown, onExportMarkdown, onDelete, onCopyId }: { busy: boolean; title: string; t: Translate; onPreview?: () => void; onRestoreOpen?: () => void; onCopyMarkdown?: () => void; onExportMarkdown?: () => void; onDelete?: () => void; onCopyId?: () => void }) {
 			const [open, setOpen] = (0, react.useState)(false);
-			const choose = (id: string) => { if (busy) return; setOpen(false); if (id === "copyId") return onCopyId?.(); if (id === "preview") return onPreview?.(); if (id === "restoreOpen") return onRestoreOpen?.(); if (id === "delete") onDelete?.(); };
+			const choose = (id: string) => {
+				if (busy) return;
+				setOpen(false);
+				if (id === "copyId") return onCopyId?.();
+				if (id === "preview") return onPreview?.();
+				if (id === "copyMd") return onCopyMarkdown?.();
+				if (id === "exportMd") return onExportMarkdown?.();
+				if (id === "restoreOpen") return onRestoreOpen?.();
+				if (id === "delete") onDelete?.();
+			};
+			const downloadIcon = (0, react_jsx_runtime.jsxs)("svg", {
+				viewBox: "0 0 16 16", width: 16, height: 16, fill: "none", stroke: "currentColor", strokeWidth: 1.35, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true,
+				children: [(0, react_jsx_runtime.jsx)("path", { d: "M8 2.5v7.5" }), (0, react_jsx_runtime.jsx)("path", { d: "M5 7.5L8 10.5l3-3" }), (0, react_jsx_runtime.jsx)("path", { d: "M3 13h10" })]
+			});
 			const items = [
 				...onPreview ? [{ id: "preview", label: t("discovery.preview"), icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconBrowseOutlineMedium, { size: 16 }), danger: false }] : [],
 				...onRestoreOpen ? [{ id: "restoreOpen", label: t("archives.restoreOpen"), icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconUnarchiveOutlineMedium, { size: 16 }), danger: false }] : [],
+				...onCopyMarkdown ? [{ id: "copyMd", label: t("discovery.copyMarkdown"), icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconCopyOutlineMedium, { size: 16 }), danger: false }] : [],
+				...onExportMarkdown ? [{ id: "exportMd", label: t("discovery.exportMarkdown"), icon: downloadIcon, danger: false }] : [],
 				...onCopyId ? [{ id: "copyId", label: t("details.copyId"), icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconCopyOutlineMedium, { size: 16 }), danger: false }] : [],
 				...onDelete ? [{ id: "delete", label: t("menu.deleteSession"), icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconTrashOutlineMedium, { size: 16 }), danger: true }] : []
 			];
@@ -2509,6 +2819,8 @@ export function startArchiveClient(require: HostRequire) {
 			"archiveWorkspace.desc": "这会将“{name}”中的会话归档。之后可以在“设置 → 归档会话”中找到它们。",
 			"archiveWorkspace.confirm": "全部归档",
 			"archiveWorkspace.pending": "正在归档会话…",
+			"archives.collapseAll": "全部收起",
+			"archives.expandAll": "全部展开",
 			"date.ymd": "{y}年{m}月{d}日",
 		};
 		/** English dictionary, checked complete against the zh key set. */
@@ -2629,6 +2941,8 @@ export function startArchiveClient(require: HostRequire) {
 			"archiveWorkspace.desc": "This archives all conversations in “{name}”. You can find them later in Archived sessions.",
 			"archiveWorkspace.confirm": "Archive all",
 			"archiveWorkspace.pending": "Archiving conversations…",
+			"archives.collapseAll": "Collapse all",
+			"archives.expandAll": "Expand all",
 			"date.ymd": "{y}-{m}-{d}",
 		};
 		const ru = {
@@ -2748,6 +3062,8 @@ export function startArchiveClient(require: HostRequire) {
 			"archiveWorkspace.desc": "Это заархивирует сессии в «{name}». Их можно найти позже в разделе «Архив».",
 			"archiveWorkspace.confirm": "Архивировать все",
 			"archiveWorkspace.pending": "Архивация сессий…",
+			"archives.collapseAll": "Свернуть все",
+			"archives.expandAll": "Развернуть все",
 			"date.ymd": "{y}-{m}-{d}",
 		};
 		const ja = {
@@ -2865,6 +3181,8 @@ export function startArchiveClient(require: HostRequire) {
 			"archiveWorkspace.desc": "「{name}」内のすべてのセッションをアーカイブします。後から「アーカイブセッション」で確認できます。",
 			"archiveWorkspace.confirm": "すべてアーカイブ",
 			"archiveWorkspace.pending": "セッションをアーカイブ中…",
+			"archives.collapseAll": "すべて折りたたむ",
+			"archives.expandAll": "すべて展開",
 			"date.ymd": "{y}年{m}月{d}日",
 		};
 
@@ -2983,6 +3301,8 @@ export function startArchiveClient(require: HostRequire) {
 			"archiveWorkspace.desc": "Esto archivará todas las conversaciones en “{name}”. Puede encontrarlas más tarde en Sesiones archivadas.",
 			"archiveWorkspace.confirm": "Archivar todo",
 			"archiveWorkspace.pending": "Archivando conversaciones…",
+			"archives.collapseAll": "Contraer todo",
+			"archives.expandAll": "Expandir todo",
 			"date.ymd": "{d}/{m}/{y}",
 		};
 
@@ -3101,6 +3421,8 @@ export function startArchiveClient(require: HostRequire) {
 			"archiveWorkspace.desc": "Cette action archivera toutes les conversations dans « {name} ». Vous pourrez les retrouver plus tard dans Sessions archivées.",
 			"archiveWorkspace.confirm": "Tout archiver",
 			"archiveWorkspace.pending": "Archivage des conversations…",
+			"archives.collapseAll": "Tout réduire",
+			"archives.expandAll": "Tout développer",
 			"date.ymd": "{d}/{m}/{y}",
 		};
 
@@ -3219,6 +3541,8 @@ export function startArchiveClient(require: HostRequire) {
 			"archiveWorkspace.desc": "Dadurch werden alle Unterhaltungen in „{name}“ archiviert. Sie finden sie später unter Archivierte Sitzungen wieder.",
 			"archiveWorkspace.confirm": "Alle archivieren",
 			"archiveWorkspace.pending": "Unterhaltungen werden archiviert…",
+			"archives.collapseAll": "Alle einklappen",
+			"archives.expandAll": "Alle ausklappen",
 			"date.ymd": "{d}.{m}.{y}",
 		};
 
@@ -3337,6 +3661,8 @@ export function startArchiveClient(require: HostRequire) {
 			"archiveWorkspace.desc": "Isso arquivará todas as conversas em “{name}”. Você poderá encontrá-las mais tarde em Sessões arquivadas.",
 			"archiveWorkspace.confirm": "Arquivar tudo",
 			"archiveWorkspace.pending": "Arquivando conversas…",
+			"archives.collapseAll": "Recolher tudo",
+			"archives.expandAll": "Expandir tudo",
 			"date.ymd": "{d}/{m}/{y}",
 		};
 		//#endregion
@@ -3649,6 +3975,8 @@ export function startArchiveClient(require: HostRequire) {
             const searchArchivedContent: RegistryCalls["searchArchivedContent"] = input => registryCall("searchArchivedContent", input);
             const searchSessionContent: RegistryCalls["searchSessionContent"] = input => registryCall("searchSessionContent", input);
             const previewArchivedSession: RegistryCalls["previewArchivedSession"] = input => registryCall("previewArchivedSession", input);
+            const previewSession: RegistryCalls["previewSession"] = input => registryCall("previewSession", input);
+            const exportSessionMarkdown: RegistryCalls["exportSessionMarkdown"] = input => registryCall("exportSessionMarkdown", input);
             const favoriteSessions = () => registryCall("favoriteSessions");
             const setSessionFavorite: RegistryCalls["setSessionFavorite"] = input => registryCall("setSessionFavorite", input);
             /** 主界面星标与归档面板共用的收藏存储；读写仍然回到上面两个注册表方法。 */
@@ -3808,19 +4136,9 @@ export function startArchiveClient(require: HostRequire) {
 				}
 				return (0, react_jsx_runtime.jsx)("div", {
 					key: toast.seq,
-					style: {
-						position: "fixed",
-						top: 16,
-						left: "50%",
-						transform: "translateX(-50%)",
-						zIndex: 99999,
-						padding: "8px 16px",
-						borderRadius: 8,
-						background: toast.tone === "danger" ? "#7f1d1d" : "#14532d",
-						color: "#fff",
-						fontSize: 13,
-						boxShadow: "0 4px 16px rgba(0,0,0,0.4)"
-					},
+					className: "dsham_toastFallback",
+					"data-tone": toast.tone,
+					role: toast.tone === "danger" ? "alert" : "status",
 					children: toast.text
 				});
 			}
@@ -5108,7 +5426,7 @@ export function startArchiveClient(require: HostRequire) {
 				unarchiveSessions,
 				deleteArchivedSessions,
 				archivedSessionMetadata, openConversation, focusSessionWorkspace, viewState: archiveViewState,
-				favoriteSessions, setSessionFavorite, favoriteSync: favoriteRowStore, organizeBatch, diagnoseOrphanSubagents, cleanOrphanSubagents, diagnoseSessionCaches, rebuildSessionCaches, refreshCacheLists, searchSessionContent, searchArchivedContent, previewArchivedSession,
+				favoriteSessions, setSessionFavorite, favoriteSync: favoriteRowStore, organizeBatch, diagnoseOrphanSubagents, cleanOrphanSubagents, diagnoseSessionCaches, rebuildSessionCaches, refreshCacheLists, searchSessionContent, searchArchivedContent, previewArchivedSession, previewSession, exportSessionMarkdown,
 				t: ctx.locale.bind(NS)
 			});
 
@@ -5288,6 +5606,7 @@ export function startArchiveClient(require: HostRequire) {
 			archivedSessionIdsInGroups,
 			pruneArchivedSelection,
 			toggleArchivedSelection,
+			toggleRangeSelection,
 			archivedDeleteFeedback,
 			isWorkspaceTaskCandidate,
 			isWorkspaceDeleteMenuItem,

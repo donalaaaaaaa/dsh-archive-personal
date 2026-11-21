@@ -20,27 +20,38 @@ function formatBytes(bytes?: number): string {
   return (bytes / (1024 * 1024)).toFixed(1) + " MB";
 }
 const organizerCss = `
-.dsham_maintenance{margin-block:12px 4px;border-top:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
-.dsham_maintenance>summary{cursor:pointer;padding:11px 4px;font-size:13px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.dsham_maintenance{margin-block:14px 4px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);overflow:hidden}
+.dsham_maintenance>summary{cursor:pointer;padding:10px 14px;font-size:13px;font-weight:600;line-height:1.4;overflow-wrap:anywhere;user-select:none;transition:background-color 150ms ease}
+.dsham_maintenance>summary:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .dsham_maintenance>summary::marker{color:var(--dsw-alias-label-secondary)}
-.dsham_maintenance>summary:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px;border-radius:4px}
-.dsham_maintenance>summary>span{margin-inline-start:10px;font-size:12px;font-weight:400;color:var(--dsw-alias-label-secondary)}
-.dsham_organizer{display:grid;gap:6px;padding:10px 12px;border-top:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2)}
-.dsham_batchFeedback{display:grid;gap:6px;margin:0 0 8px;padding:8px 10px;border-inline-start:2px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-2);border-radius:4px;font-size:13px}
+.dsham_maintenance>summary:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:-2px;border-radius:8px}
+.dsham_maintenance>summary>span{display:inline-flex;align-items:center;margin-inline-start:10px;padding:1px 8px;border-radius:999px;background:var(--dsw-alias-state-warn-tertiary,var(--dsw-alias-interactive-bg-hover));font-size:11px;font-weight:500;color:var(--dsw-alias-label-primary)}
+.dsham_organizer{display:grid;gap:8px;padding:12px 14px;border-top:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);font-variant-numeric:tabular-nums}
+.dsham_batchFeedback{display:grid;gap:8px;margin:0 0 12px;padding:10px 14px;border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);border-radius:var(--dsw-radius-md,10px);font-size:13px;font-variant-numeric:tabular-nums}
 .dsham_resultLine{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:10px;row-gap:4px}
-.dsham_organizerControls{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.dsham_organizerControls{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px}
+.dsham_idlePresets{display:inline-flex;align-items:center;gap:4px}
+.dsham_idleChip{height:26px;padding:0 8px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color 150ms ease,color 150ms ease,border-color 150ms ease}
+.dsham_idleChip:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dsham_idleChip[data-active=true]{border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-state-business-primary);font-weight:600}
+.dsham_idleChip:disabled{opacity:.45;cursor:default}
 .dsham_organizer label{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--dsw-alias-label-primary)}
-.dsham_number{width:88px;height:32px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px}
+.dsham_number{width:84px;height:32px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;font-variant-numeric:tabular-nums;transition:border-color 150ms ease}
 .dsham_number:hover{border-color:var(--dsw-alias-border-l3)}
 .dsham_number:focus{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:1px}
 .dsham_disclosure{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}
 .dsham_foldChevron{transition:transform 150ms ease}
 .dsham_foldChevron.is-open{transform:rotate(180deg)}
-.dsham_organizer p,.dsham_batchFeedback p{margin:0;font-size:12px;color:var(--dsw-alias-label-secondary)}
-.dsham_batchFeedback progress{width:100%}
+.dsham_organizer p,.dsham_batchFeedback p{margin:0;font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary)}
+.dsham_batchFeedback progress{width:100%;height:5px;margin-bottom:4px;appearance:none;-webkit-appearance:none;border:0;border-radius:999px;overflow:hidden;background:var(--dsw-alias-bg-layer-3,rgba(128,128,128,.16))}
+.dsham_batchFeedback progress::-webkit-progress-bar{background:var(--dsw-alias-bg-layer-3,rgba(128,128,128,.16));border-radius:999px}
+.dsham_batchFeedback progress::-webkit-progress-value{background:var(--dsw-alias-state-business-primary);border-radius:999px}
+.dsham_batchFeedback progress::-moz-progress-bar{background:var(--dsw-alias-state-business-primary);border-radius:999px}
 .dsham_batchFeedback details{font-size:12px;overflow-wrap:anywhere}
-.dsham_archivePreview{max-height:260px;overflow:auto;display:grid;gap:8px;padding:8px 0}
-.dsham_archivePreview label{display:flex;gap:8px;align-items:center;overflow-wrap:anywhere}
+.dsham_archivePreview{max-height:260px;overflow:auto;display:grid;gap:6px;padding:8px 0}
+.dsham_archivePreview label{display:flex;gap:8px;align-items:center;padding:4px 8px;border-radius:var(--dsw-radius-xs,6px);overflow-wrap:anywhere;cursor:pointer;transition:background-color 150ms ease}
+.dsham_archivePreview label:hover{background:var(--dsw-alias-interactive-bg-hover)}
+@media(prefers-reduced-motion:reduce){.dsham_maintenance>summary,.dsham_idleChip,.dsham_number,.dsham_foldChevron,.dsham_archivePreview label{transition:none!important}}
 `;
 /** 整理控件沿用归档页按钮与颜色，避免复制完整设置页。 */
 export function createOrganizerPanel(React: typeof import("react"), Button?: import("react").ComponentType<Record<string, unknown>>) {
@@ -76,6 +87,14 @@ export function createOrganizerPanel(React: typeof import("react"), Button?: imp
         !ready && textButton(t("organizer.reloadFavorites"), { disabled: busy, onClick: onReload }),
         !archived && h(React.Fragment, null,
           h("label", null, t("organizer.idleDays"), h(NumberField, { min: 1, max: 36500, value: days === "" ? null : Number(days), disabled: busy, "aria-label": t("organizer.idleDays"), onChange: value => onDays(value == null ? "" : String(value)) })),
+          h("div", { className: "dsham_idlePresets" }, [7, 14, 30, 90].map(preset => h("button", {
+            key: preset,
+            type: "button",
+            className: "dsham_idleChip",
+            "data-active": String(days) === String(preset) || undefined,
+            disabled: busy,
+            onClick: () => onDays(String(preset)),
+          }, `${preset}d`))),
           textButton(t("organizer.preview", { n: count }), { disabled: busy || !ready || count === 0, onClick: onPreview }))),
       !archived && h("p", null, t("organizer.rules"))),
       orphanCount > 0 && h("div", { className: "dsham_organizer" },

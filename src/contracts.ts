@@ -12,9 +12,12 @@ export interface ConversationEvent {
   data?: ConversationMessage & { message?: ConversationMessage };
 }
 export interface TextMessage { seq: number; role: string; text: string }
-export interface SearchHit { sessionId: string; seq: number; snippet: string }
+export interface SearchHit { sessionId: string; seq: number; snippet: string; hitCount?: number }
 export interface SearchResult { items: SearchHit[]; failures: Failure[] }
 export interface SearchInput { sessionIds: string[]; query: string }
+export interface PreviewInput { sessionId: string; query?: string; beforeSeq?: number; afterSeq?: number }
+export interface ExportMarkdownInput { sessionId: string }
+export interface ExportMarkdownResult { sessionId: string; title: string; filename: string; markdown: string; messageCount: number }
 export interface SearchProgress extends SearchResult { done: number; total: number }
 export interface SessionSummary {
   id: string;

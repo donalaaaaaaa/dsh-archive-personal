@@ -367,10 +367,12 @@ export async function moveSessionToWorkspace(
 	const sourceBytes = await readFile(sourceLogPath);
 	const newBytes = rewriteSessionArtifactCwd(sourceBytes, targetPath, isZstd);
 
-	// 验证改写后的新数据第一行是否正确
-	if (isZstd) {
-		const f0 = zlib.zstdDecompressSync(newBytes);
-		const f0Obj = JSON.parse(f0.toString("utf8").split("\n")[0]);
+	// 验证改写后的新数据第一行是否正确（zstd 仅解压首帧，避免大文件二次全量解压；纯文本同步校验首行）
+	{
+		const headerText = isZstd
+			? zlib.zstdDecompressSync(newBytes.subarray(0, scanFirstZstdFrame(newBytes).end)).toString("utf8")
+			: newBytes.subarray(0, Math.min(newBytes.length, 65536)).toString("utf8");
+		const f0Obj = JSON.parse(headerText.split("\n")[0]);
 		if (f0Obj.id !== cleanSessionId || f0Obj.cwd !== targetPath) {
 			throw new Error("迁移前校验失败：数据改写验证未通过。");
 		}

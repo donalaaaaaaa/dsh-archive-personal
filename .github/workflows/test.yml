@@ -2,7 +2,7 @@ name: 兼容性回归
 
 on:
   push:
-    branches: [main]
+    branches: [main, personal]
   pull_request:
   workflow_dispatch:
     inputs:

@@ -138,3 +138,34 @@ export function allowArchivedNavigation(navigation: NavigationSource | undefined
     }
   };
 }
+
+/** 支持 Shift+Click 连续区间批量勾选/取消（锚点缺失或未按 Shift 时退化为单条切换），同时保留不在当前可见列表中的已选项。 */
+export function toggleRangeSelection(
+  selectedSessionIds: readonly string[],
+  visibleSessionIds: readonly string[],
+  anchorSessionId: string | null,
+  targetSessionId: string,
+  checked: boolean,
+  shiftKey: boolean
+): string[] {
+  const apply = (ids: readonly string[]) => {
+    const selected = new Set(selectedSessionIds);
+    for (const id of ids) {
+      if (checked) selected.add(id);
+      else selected.delete(id);
+    }
+    return [...selected];
+  };
+  if (!shiftKey || !anchorSessionId || anchorSessionId === targetSessionId) {
+    return apply([targetSessionId]);
+  }
+  const anchorIdx = visibleSessionIds.indexOf(anchorSessionId);
+  const targetIdx = visibleSessionIds.indexOf(targetSessionId);
+  if (anchorIdx < 0 || targetIdx < 0) {
+    return apply([targetSessionId]);
+  }
+  const start = Math.min(anchorIdx, targetIdx);
+  const end = Math.max(anchorIdx, targetIdx);
+  return apply(visibleSessionIds.slice(start, end + 1));
+}
+

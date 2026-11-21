@@ -93,13 +93,23 @@ function readJsonBody(request: IncomingMessage): Promise<Record<string, unknown>
 	return new Promise((resolve) => {
 		const chunks: Buffer[] = [];
 		let bytes = 0;
+		let oversize = false;
 		request.on("data", (chunk: Buffer | string) => {
+			if (oversize) return;
 			const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
 			bytes += buffer.length;
-			if (bytes > 64 * 1024) return;
+			if (bytes > 64 * 1024) {
+				oversize = true;
+				chunks.length = 0;
+				return;
+			}
 			chunks.push(buffer);
 		});
 		request.on("end", () => {
+			if (oversize) {
+				resolve(null);
+				return;
+			}
 			try {
 				const raw = Buffer.concat(chunks).toString("utf8");
 				const parsed = JSON.parse(raw);
@@ -226,7 +236,11 @@ function registerSettingsRoutes(ctx: HostContext): () => void {
 				return;
 			}
 			const body = await readJsonBody(request);
-			const path = typeof body?.path === "string" ? body.path : "";
+			if (!body) {
+				sendJson(response, 400, { ok: false, error: "请求体无效或超过大小限制" });
+				return;
+			}
+			const path = typeof body.path === "string" ? body.path : "";
 			const registry = ctx.get("workspaceRegistry") as { list?: () => { path: string }[] } | undefined;
 			const registeredPaths: string[] = typeof registry?.list === "function" ? registry.list().map((w) => w.path) : [];
 			const authorizedPath = authorizeExplorerPath(path, registeredPaths);
