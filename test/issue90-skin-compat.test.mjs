@@ -4,21 +4,17 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const clientSource = readFileSync(fileURLToPath(new URL('../src/client.ts', import.meta.url)), 'utf8');
+const stylesSource = readFileSync(fileURLToPath(new URL('../src/client-styles.ts', import.meta.url)), 'utf8');
 
 test('Issue 90: 星标复用前导插槽位置使用绝对定位覆盖，保证标题零偏移且前导格不增加 flex order 偏移', () => {
-  // 必须包含星标自身的绝对定位声明
-  assert.match(clientSource, /\.dsham_starSlot\{[^}]*position:absolute/, '星标容器 .dsham_starSlot 必须声明 position:absolute 覆盖在前导槽位置');
-  // 会话行必须声明 position:relative 作为定位基准
-  assert.match(clientSource, /\[data-row-key\^=['"]session:['"]\]\{[^}]*position:relative/, '会话行必须声明 position:relative');
-  // 必须包含前导格透明度切换，鼠标悬停时隐藏底层内容，移开后恢复
-  assert.match(clientSource, /\[data-row-key\^=['"]session:['"]\]:hover>span:first-child/, '前导格在悬停时必须临时隐去底层内容');
+  assert.match(stylesSource, /\.dsham_starSlot\{[^}]*position:absolute/, '星标容器 .dsham_starSlot 必须声明 position:absolute 覆盖在前导槽位置');
+  assert.match(stylesSource, /\[data-row-key\^=['"]session:['"]\]\{[^}]*position:relative/, '会话行必须声明 position:relative');
+  assert.match(stylesSource, /\[data-row-key\^=['"]session:['"]\]:hover>span:first-child/, '前导格在悬停时必须临时隐去底层内容');
 });
 
 test('Issue 90: 星标 DOM 必须追加到行尾 (row.appendChild)，绝不能插入在前导格后 (cell.after)', () => {
-  // 源码中 ensureRowStars 内不得存在 cell.after(holder)
-  assert.doesNotMatch(clientSource, /cell\.after\(holder\)/, '不得将星标通过 cell.after 插入在前导格后，避免打乱原生子元素索引');
-  // 源码中必须通过 row.appendChild(holder) 挂载在行尾
-  assert.match(clientSource, /row\.appendChild\(holder\)/, '必须将星标通过 row.appendChild 挂载在行尾');
+  assert.doesNotMatch(clientSource, /cell\.after\(/, '不得将星标通过 cell.after 插入在前导格后，避免打乱原生子元素索引');
+  assert.match(clientSource, /row\.appendChild\(slot\)/, '必须将星标通过 row.appendChild 挂载在行尾');
 });
 
 test('Issue 90: DOM 模拟验证 orca-link 位置选择器 (nth-child(2)=title, nth-child(3)=time) 不被篡改', () => {
@@ -107,8 +103,8 @@ test('Issue 90: DOM 模拟验证 orca-link 位置选择器 (nth-child(2)=title, 
   row.appendChild(rowActions);
 
   // 从 src/client.ts 解析出 ensureRowStars 内部的挂载动作
-  const insertMatches = clientSource.includes('cell.after(holder)');
-  const appendMatches = clientSource.includes('row.appendChild(holder)');
+  const insertMatches = clientSource.includes('cell.after(');
+  const appendMatches = clientSource.includes('row.appendChild(slot)');
 
   // 模拟执行当前源码对应的真实行为
   const document = { createElement: (tag) => new FakeNode(tag) };

@@ -7,15 +7,13 @@ import type { NavigationSource, SessionNavigationSource } from "./archive-experi
 /** 跨版本远程结果保持宿主原有的成功/失败判别字段。 */
 export type RemoteResult<T> = { ok: true; value: T } | { ok: false; error: { message: string } };
 export type DiscoveryMethod = "searchArchivedContent" | "searchSessionContent" | "previewArchivedSession" | "previewSession" | "exportSessionMarkdown" | "diagnoseOrphanSubagents" | "cleanOrphanSubagents";
-export type RegistryCalls = { [K in DiscoveryMethod | "favoriteSessions" | "setSessionFavorite" | "diagnoseSessionCaches" | "rebuildSessionCaches"]: NonNullable<ArchiveProps[K]> };
+export type RegistryCalls = {
+  [K in DiscoveryMethod | "favoriteSessions" | "setSessionFavorite" | "diagnoseSessionCaches" | "rebuildSessionCaches" | "deleteSession" | "deleteArchivedSessions" | "archivedSessionMetadata"]: NonNullable<ArchiveProps[K]>;
+} & {
+  moveSessionToWorkspace(input: { sessionId: string; targetWorkspaceId: string }): Promise<{ ok: boolean; moved: boolean; toWorkspaceId?: string }>;
+};
 export type Registry = { [K in keyof RegistryCalls]: (...args: Parameters<RegistryCalls[K]>) => Promise<RemoteResult<Awaited<ReturnType<RegistryCalls[K]>>>> } & {
   unarchiveSession(id: string): Promise<RemoteResult<ArchiveState>>;
-  deleteSession(id: string): Promise<RemoteResult<unknown>>;
-  deleteArchivedSessions(target: Parameters<ArchiveProps["deleteArchivedSessions"]>[0]): Promise<RemoteResult<Awaited<ReturnType<ArchiveProps["deleteArchivedSessions"]>>>>;
-  archivedSessionMetadata(): Promise<RemoteResult<Awaited<ReturnType<ArchiveProps["archivedSessionMetadata"]>>>>;
-  diagnoseOrphanSubagents(): Promise<RemoteResult<{ count: number; items: { sessionId: string; parentSessionId: string; createdAt: number; sizeBytes: number }[]; totalSizeBytes: number }>>;
-  cleanOrphanSubagents(target?: { sessionIds?: string[] }): Promise<RemoteResult<{ cleanedSessionIds: string[]; skippedSessionIds: string[]; failures: { sessionId: string; message: string }[] }>>;
-  moveSessionToWorkspace(input: { sessionId: string; targetWorkspaceId: string }): Promise<RemoteResult<{ ok: boolean; moved: boolean; toWorkspaceId?: string }>>;
 };
 export interface Workspaces {
   list: Observable<WorkspaceSnapshot>;

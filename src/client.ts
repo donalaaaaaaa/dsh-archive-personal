@@ -1,5639 +1,702 @@
-// Modified for DSH Personal Archive 0.1.0. See NOTICE.
-import type { ClientContext, Workspaces, RegistryCalls } from "./client-compat.js";
-import type { ArchiveDeleteTarget } from "./client-types.js";
-import { record, errorMessage, errorCode } from "./contracts.js";
-import type { Schema } from "./contracts.js";
-import type { ClientSession, ClientWorkspace, Observable, PendingHook, StatusHook, StatusMap, BatchTarget, DeletedBatch, ArchivedGroup, ArchiveProps, ArchiveBatchResult, ArchiveRetry, Translate, BatchProgress, OrganizeKind } from "./client-types.js";
-import type { NavigationSource } from "./archive-experience.js";
-import type { RemoteResult } from "./client-compat.js";
-import type { ReactNode, RefObject, AriaAttributes, HTMLAttributes } from "react";
-import { createDiscoveryTools, discoveryCss, discoveryZh, discoveryEn, discoveryRu, discoveryJa, discoveryEs, discoveryFr, discoveryDe, discoveryPt } from "./archive-discovery-ui.js";
-import { copySessionText, discoveryInvocations, matchesQueryTokens, matchesUpdatedRange, validUpdatedRange } from "./archive-discovery.js";
-import { cacheRebuildInvocations } from "./cache-rebuild-contract.js";
-import { createCacheRebuildController } from "./cache-rebuild-client.js";
-import type { CacheRepairState } from "./cache-rebuild-client.js";
-import { allowArchivedNavigation, openArchivedConversation, formatArchiveNavigationError, ArchiveNavigationError, currentSessionId, toggleRangeSelection } from "./archive-experience.js";
-import { setupSidebarEntry, ArchiveBundleConfigCard, ArchiveBundleConfigCardWrapper } from "./sidebar-entry.js";
-import type { FavoriteStarMode } from "./plugin-settings.js";
-import { resolveApiUrl } from "./api-base.js";
-import { favoriteInvocations, idleArchiveCandidate, createSessionOrganizer, runSessionBatch } from "./archive-organizer.js";
-import { createOrganizerPanel, organizerZh, organizerEn, organizerRu, organizerJa, organizerEs, organizerFr, organizerDe, organizerPt } from "./archive-organizer-ui.js";
+// Modified for DSH Personal Archive. See NOTICE.
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { WindowedArchiveGroups, archiveWindowThreshold } from "./archive-window.js";
-import { SelectionCheckbox } from "./plugin-ui.js";
+import type { ClientContext, RegistryCalls, RemoteResult } from "./client-compat.js";
+import type { ArchiveProps, BatchTarget, Translate } from "./client-types.js";
+import type { FavoriteStarMode } from "./plugin-settings.js";
+import { coreWorkspaceInvocations, errorMessage } from "./contracts.js";
+import { copySessionText, discoveryInvocations } from "./archive-discovery.js";
+import { cacheRebuildInvocations } from "./cache-rebuild-contract.js";
+import { allowArchivedNavigation, ArchiveNavigationError, currentSessionId, toggleRangeSelection } from "./archive-experience.js";
+import { ArchiveBundleConfigCard, ArchiveBundleConfigCardWrapper, setupSidebarEntry } from "./sidebar-entry.js";
+import { resolveApiUrl } from "./api-base.js";
+import { createSessionOrganizer, favoriteInvocations } from "./archive-organizer.js";
+import { createArchivePanel } from "./archive-panel.js";
+import { zh, en } from "./i18n.js";
+import {
+	ARCHIVE_NAV_ICON_CSS, CORE_GLOBAL_CSS, ensurePluginStyle, PANEL_CSS, removePluginStyle,
+	ROW_FAVORITE_BASE_CSS, ROW_FAVORITE_HOVER_CSS, SETTINGS_NAV_ICON_MARKER,
+} from "./client-styles.js";
+import {
+	activeArchiveFromMessage, activeSessionActivity, activeSessionRefusal, archivedDeleteFeedback,
+	archivedSessionIdsInGroups, archiveSessionsViaOfficial, bindObservable, computeSubmenuPosition,
+	createFavoriteRowStore, createUnarchiveSession, deriveArchivedBatchIds, deriveArchivedGroups,
+	displayTitle, favoriteGroupPredicate, favoritesOnlyVisibility, findRowMenuButton, FOLLOW_GLOBAL_TEXTS,
+	forkWithFeedback, formatBatchFailures, formatDeleteError, hasNativeContextMenuService, isRowMenuButton,
+	isUnknownSessionError, isWorkspaceDeleteMenuItem, isWorkspaceTaskCandidate, mergeSubmenuMeasurement,
+	movableWorkspaces, mutationTouches, ONLY_ARCHIVED_TEXTS, pruneArchivedSelection, resolveRowHasStatus,
+	setupSidebarRowContextMenu, sortArchivedGroups, STAR_PATH, starSvg, toggleArchivedSelection,
+	unarchivedSessionIds, unarchiveSessionsViaOfficial, workspaceMenuTriggerFrom,
+} from "./client-helpers.js";
+import type { FavoriteRowStore } from "./client-helpers.js";
+
 type HostRequire = Parameters<Window["__ModuleLoader__"]["load"]>[0]["factory"] extends (require: infer Require) => unknown ? Require : never;
+
+function createSignalStore<T>(initial: T) {
+	let value = initial;
+	const listeners = new Set<() => void>();
+	return { get: () => value, set(next: T) { value = next; for (const fn of listeners) fn(); }, subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; } };
+}
+
 export function startArchiveClient(require: HostRequire) {
-		var module: { exports: Record<string, unknown> } = { exports: {} };
-		var exports = module.exports;
-		Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
-		let react_jsx_runtime = require("react/jsx-runtime");
-		let react = require("react");
-		let _deepseek_ai_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
-		/**
-		 * 宿主是否提供原生上下文菜单服务：提供时 slot 版会话菜单项让位给原生注册，避免同一操作出现两次。
-		 * 只依赖注入进来的 get，便于自测覆盖「服务缺失 / register 非函数 / get 抛错」三种降级路径。
-		 */
-		function hasNativeContextMenuService(get: (name: "contextMenus") => unknown): boolean {
-			try {
-				const service = get("contextMenus") as { register?: unknown } | null | undefined;
-				return typeof service?.register === "function";
-			} catch {
-				return false;
-			}
-		}
-		/**
-		 * 移动会话菜单依赖宿主 MenuSurface 与 MenuItemButton。
-		 * MenuSurface 是 forwardRef 组件（运行时是对象而不是函数），所以只判空、不做 typeof。
-		 * 宿主拿不到这些原语时整条菜单不显示，不提供自绘降级。
-		 */
-		function hasMoveMenuPrimitives(): boolean {
-			// 按“宿主可能没有导出”的形状取用，避免类型声明把判空短路掉
-			const primitives = _deepseek_ai_dsh_client_ui_primitives as { MenuSurface?: unknown; MenuItemButton?: unknown } | undefined;
-			return Boolean(primitives?.MenuSurface && primitives?.MenuItemButton);
-		}
-		/** 可移动目标：排除会话当前所在的工作区，选中自己只会是空操作 */
-		function movableWorkspaces<T extends { sessionIds?: readonly string[] }>(items: readonly T[], sessionId: string): readonly T[] {
-			return items.filter((workspace) => !workspace.sessionIds?.includes(sessionId));
-		}
-		function SettingsModal({ open, onClose, title, description, footer, children, className, width, closeLabel, returnSessionId, t }: { open: boolean; onClose(): void; title: ReactNode; description?: ReactNode; footer?: ReactNode; children?: ReactNode; className?: string; width?: number; closeLabel?: string; returnSessionId?: string; t: Translate }) {
-			const anchor = react.useRef<HTMLSpanElement>(null);
-			const dialogRef = react.useRef<HTMLDialogElement>(null);
-			// Keep the portal in its host settings section. showModal places it in the browser's top layer.
-			const getContainer = react.useCallback(() => anchor.current?.closest<HTMLElement>(".dsham_settings") ?? document.body, []);
-			const [container, setContainer] = react.useState<HTMLElement | null>(null);
-			react.useEffect(() => {
-				if (!open) { setContainer(null); return; }
-				setContainer(getContainer());
-			}, [open, getContainer]);
-			react.useEffect(() => {
-				if (!open) return;
-				const onKey = (event: KeyboardEvent) => {
-					if (event.key === "Tab") {
-						const dialog = dialogRef.current;
-						if (!dialog?.open || event.altKey || event.ctrlKey || event.metaKey) return;
-						const controls = Array.from(dialog.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, summary, [tabindex]"))
-							.filter(control => control.tabIndex >= 0 && control.getClientRects().length > 0 && !control.matches(":disabled") && !control.closest("[inert]"));
-						const first = controls[0];
-						const last = controls.at(-1);
-						if (!first || !last) return;
-						const active = document.activeElement;
-						if (dialog.contains(active) && active !== (event.shiftKey ? first : last)) return;
-						event.preventDefault();
-						event.stopImmediatePropagation();
-						(event.shiftKey ? last : first).focus();
-						return;
-					}
-					if (event.key !== "Escape") return;
-					event.preventDefault();
-					event.stopPropagation();
-					if ("stopImmediatePropagation" in event && typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
-					onClose();
-				};
-				window.addEventListener("keydown", onKey, true);
-				return () => window.removeEventListener("keydown", onKey, true);
-			}, [open, onClose]);
-			react.useEffect(() => {
-				const dialog = dialogRef.current;
-				if (!open || !dialog) return;
-				const trigger = document.activeElement;
-				dialog.showModal();
-				return () => {
-					dialog.close();
-					if (document.activeElement === document.body) {
-						const fallback = returnSessionId && container?.querySelector<HTMLElement>(
-							`.dsham_settingsRow[data-archive-session="${CSS.escape(returnSessionId)}"] .dsham_settingsTitleLink`
-						);
-						const focus = trigger instanceof HTMLElement && trigger !== document.body && trigger.isConnected ? trigger : fallback;
-						if (focus) focus.focus({ preventScroll: true });
-					}
-				};
-			}, [open, container, returnSessionId]);
-			const resolvedCloseLabel = closeLabel || t("common.close");
-			const dialog = (0, react_jsx_runtime.jsxs)("dialog", { ref: dialogRef, className: "dsham_modalRoot", "aria-label": typeof title === "string" ? title : undefined, onCancel: (event: { preventDefault(): void }) => { event.preventDefault(); onClose(); }, children: [
-				(0, react_jsx_runtime.jsx)("div", { className: "dsham_modalMask", onClick: onClose }),
-				(0, react_jsx_runtime.jsxs)("div", { className: clsx("dsham_modalDialog", className), style: { width: width ?? 560 }, children: [
-					(0, react_jsx_runtime.jsxs)("div", { className: "dsham_modalHeader", children: [
-						(0, react_jsx_runtime.jsx)("h2", { title: typeof title === "string" ? title : undefined, children: title }),
-						(0, react_jsx_runtime.jsx)("button", {
-							type: "button",
-							className: "dsham_modalClose",
-							onClick: onClose,
-							"aria-label": resolvedCloseLabel,
-							title: resolvedCloseLabel,
-							children: (0, react_jsx_runtime.jsx)("svg", {
-								viewBox: "0 0 16 16",
-								width: 14,
-								height: 14,
-								fill: "none",
-								stroke: "currentColor",
-								strokeWidth: 1.5,
-								strokeLinecap: "round",
-								"aria-hidden": "true",
-								children: (0, react_jsx_runtime.jsx)("path", { d: "M3.5 3.5l9 9M12.5 3.5l-9 9" })
-							})
-						})
-					] }),
-					description != null && (0, react_jsx_runtime.jsx)("p", { children: description }),
-					children != null && (0, react_jsx_runtime.jsx)("div", { className: "dsham_modalBody", children }),
-					footer != null && (0, react_jsx_runtime.jsx)("div", { className: "dsham_modalFooter", children: footer })
-				] })
-			] });
-			return (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
-				(0, react_jsx_runtime.jsx)(SettingsModalAnchor, { refObject: anchor, getContainer }),
-				open && container ? createPortal(dialog, container) : null
-			] });
-		}
-		function SettingsModalAnchor({ refObject, getContainer }: { refObject: RefObject<HTMLSpanElement>; getContainer(): HTMLElement }) {
-			return (0, react_jsx_runtime.jsx)("span", { hidden: true, ref: refObject, "data-get-container": getContainer });
-		}
-		function settingsButton({ variant = "outline", icon, children, className, disabled, title, onClick, "aria-label": ariaLabel, "aria-pressed": ariaPressed, "aria-expanded": ariaExpanded, "aria-haspopup": ariaHaspopup }: { variant?: "primary" | "ghost" | "outline" | "toolbar"; icon?: ReactNode; className?: string; disabled?: boolean; title?: string; onClick?: () => void; "aria-label"?: string; "aria-pressed"?: boolean; "aria-expanded"?: boolean; "aria-haspopup"?: AriaAttributes["aria-haspopup"]; children?: ReactNode }) {
-			return (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-				variant,
-				size: "sm",
-				className,
-				disabled,
-				title,
-				onClick,
-				"aria-label": ariaLabel,
-				"aria-pressed": ariaPressed,
-				"aria-expanded": ariaExpanded,
-				"aria-haspopup": ariaHaspopup,
-				icon,
-				children
-			});
-		}
-		function modalFooterButton({ variant = "outline", danger = false, disabled, onClick, children }: { variant?: "primary" | "outline"; danger?: boolean; disabled?: boolean; onClick?: () => void; children?: ReactNode }) {
-			return (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-				variant: danger ? "outline" : variant,
-				className: danger ? "dsham_btnDanger" : undefined,
-				disabled,
-				onClick,
-				children
-			});
-		}
-		function tabsShell(locked: boolean, children: ReactNode) {
-			const props: { className?: string; inert?: ""; children: ReactNode } = { className: locked ? "dsham_archiveTabsLocked" : undefined, children };
-			if (locked) props.inert = "";
-			return props as HTMLAttributes<HTMLDivElement> & { children: ReactNode };
-		}
-		const OrganizerPanel = createOrganizerPanel(react, _deepseek_ai_dsh_client_ui_primitives.Button);
-        const { HighlightedText, useArchiveSearch, useArchivePreview, DiscoveryFilters, SearchStatus, PreviewContent } = createDiscoveryTools(react, { Button: _deepseek_ai_dsh_client_ui_primitives.Button, SegmentedControl: _deepseek_ai_dsh_client_ui_primitives.SegmentedControl });
-		//#region dsh-archive-manager: typert remote contribution + archived styling
-		/**
-		* Strict codec shims for the archive-manager Remote descriptors. The
-		* client typert gateway requires `mode: "strict"` codecs whose schema
-		* exposes a `parse()` function; plain functions satisfy the contract
-		* without shipping a second zod copy into this bundle.
-		*/
-		const sessionIdSchema = {
-			parse(value: unknown) {
-				if (typeof value !== "string" || value.length === 0) throw new TypeError(`sessionId must be a non-empty string, got ${String(value)}`);
-				return value;
+	const module: { exports: Record<string, unknown> } = { exports: {} };
+	const exports = module.exports;
+	Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
+
+	const react = require("react");
+	const h = react.createElement;
+	const ui = require("@deepseek-ai/dsh-client-ui-primitives");
+	const NS = "archive-manager-workspace";
+	const FAVORITES_ONLY_STORAGE_KEY = "dsh-archive-manager:workspace-favorites-only";
+	const FAVORITES_HIDDEN_ATTR = "data-dsham-favorites-hidden";
+	const FAVORITES_ONLY_MARKER = "data-dsham-favorites-only";
+	const ROW_STAR_CLASS = "dsham_rowStar";
+	const ROW_STAR_SLOT_CLASS = "dsham_starSlot";
+
+	ensurePluginStyle("dsh-archive-manager/Core.css", CORE_GLOBAL_CSS);
+	ensurePluginStyle("dsh-archive-manager/Panel.css", PANEL_CSS);
+	ensurePluginStyle("dsh-archive-manager/RowFavorite.css", ROW_FAVORITE_BASE_CSS);
+
+	const { ArchiveSelectionToolbar, ArchivedSessionsSection } = createArchivePanel(react, ui);
+	const hasMoveMenuPrimitives = () => Boolean((ui as { MenuSurface?: unknown; MenuItemButton?: unknown })?.MenuSurface && (ui as { MenuItemButton?: unknown })?.MenuItemButton);
+
+	const StarIcon = (filled: boolean, size = 16, gold = false) => h("svg", {
+		viewBox: "0 0 16 16", width: size, height: size, fill: filled ? (gold ? "#e8b931" : "currentColor") : "none",
+		stroke: filled && gold ? "#e8b931" : "currentColor", strokeWidth: 1.4, strokeLinejoin: "round", "aria-hidden": true, style: { display: "block" },
+	}, h("path", { d: STAR_PATH }));
+
+	const ArchiveBoxIcon = ({ size = 16, mark = false }: { size?: number; mark?: boolean }) => h("svg", {
+		...(mark ? { "data-dsham-archive-icon": "true" } : {}), viewBox: "0 0 16 16", width: size, height: size,
+		fill: "none", stroke: "currentColor", strokeWidth: 1.3, strokeLinecap: "round", strokeLinejoin: "round",
+	},
+		h("path", { d: "M13.5 2.5H2.5C1.94772 2.5 1.5 2.94772 1.5 3.5V4.5C1.5 5.05228 1.94772 5.5 2.5 5.5H13.5C14.0523 5.5 14.5 5.05228 14.5 4.5V3.5C14.5 2.94772 14.0523 2.5 13.5 2.5Z" }),
+		h("path", { d: "M2.5 5.5V13.5C2.5 13.7652 2.60536 14.0196 2.79289 14.2071C2.98043 14.3946 3.23478 14.5 3.5 14.5H12.5C12.7652 14.5 13.0196 14.3946 13.2071 14.2071C13.3946 14.0196 13.5 13.7652 13.5 13.5V5.5" }),
+		h("path", { d: "M6.5 9.5H9.5" }),
+	);
+
+	const FolderArrowIcon = (size = 14) => h("svg", {
+		viewBox: "0 0 16 16", width: size, height: size, fill: "none", stroke: "currentColor", strokeWidth: 1.3, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true,
+	}, h("path", { d: "M2 3.5C2 2.67157 2.67157 2 3.5 2H6.5L8 4H12.5C13.3284 4 14 4.67157 14 5.5V12.5C14 13.3284 13.3284 14 12.5 14H3.5C2.67157 14 2 13.3284 2 12.5V3.5Z" }), h("path", { d: "M8 7.5L10.5 10L8 12.5" }), h("path", { d: "M5.5 10H10.5" }));
+
+	const ARCHIVE_MANAGER_REMOTE = {
+		package: "@local/dsh-archive-personal",
+		descriptors: [...favoriteInvocations(), ...discoveryInvocations(), ...cacheRebuildInvocations(), ...coreWorkspaceInvocations()],
+	};
+
+	/** 侧栏星标与「只看收藏」：带 mutating 防护锁消除 MutationObserver 自激反馈环。 */
+	function setupWorkspaceFavoritesOnly(ctx: ClientContext, favoriteRow: FavoriteRowStore, translate: () => Translate, getStarMode?: () => FavoriteStarMode | boolean) {
+		const noop = { dispose: () => {}, setFavoriteStarEnabled: (_: boolean) => {}, isFavoriteStarEnabled: () => true, setFavoriteStarMode: (_: FavoriteStarMode) => {}, getFavoriteStarMode: () => "all" as FavoriteStarMode };
+		if (typeof document === "undefined" || typeof document.addEventListener !== "function" || typeof MutationObserver === "undefined") return noop;
+
+		let enabled = (() => { try { return window.localStorage.getItem(FAVORITES_ONLY_STORAGE_KEY) === "1"; } catch { return false; } })();
+		const resolveMode = (v: unknown): FavoriteStarMode => (v === "all" || v === "favorites" || v === "none") ? v : (v === false ? "none" : "all");
+		let starMode: FavoriteStarMode = typeof getStarMode === "function" ? resolveMode(getStarMode()) : "all";
+		let disposed = false; let passQueued = false; let mutating = false;
+		let expansionClicks = 0; let lastExpansion: { key: string; rows: number } | null = null;
+		const stalledGroups = new Set<string>();
+		let passTimer: ReturnType<typeof setTimeout> | null = null; let passRaf: number | null = null;
+		let retryTimer: ReturnType<typeof setTimeout> | null = null; let retriesLeft = 20;
+
+		const updateStarStyle = () => {
+			if (starMode === "all") ensurePluginStyle("dsh-archive-manager/RowFavorite.css", ROW_FAVORITE_BASE_CSS + ROW_FAVORITE_HOVER_CSS);
+			else if (starMode === "favorites") ensurePluginStyle("dsh-archive-manager/RowFavorite.css", ROW_FAVORITE_BASE_CSS);
+			else removePluginStyle("dsh-archive-manager/RowFavorite.css");
+		};
+		updateStarStyle();
+
+		const findChild = (row: HTMLElement, pred: (el: HTMLElement) => boolean) => (Array.from(row.children ?? []) as HTMLElement[]).find(pred) ?? null;
+		const clearRowStar = (row: HTMLElement, holder: HTMLElement | null) => { holder?.remove(); row.removeAttribute("data-dsham-favorited"); row.removeAttribute("data-dsham-has-status"); };
+
+		const ensureRowStars = (rows: readonly HTMLElement[]) => {
+			const snap = favoriteRow.getSnapshot();
+			for (const row of rows) {
+				const key = row.getAttribute("data-row-key") ?? "";
+				if (!key.startsWith("session:")) continue;
+				const holder = findChild(row, (c) => c.classList.contains(ROW_STAR_SLOT_CLASS));
+				if (starMode === "none" || !snap.ready) { clearRowStar(row, holder); continue; }
+				const cell = findChild(row, (c) => c.tagName === "SPAN" && (c.classList.contains("slot") || Array.from(c.classList).some((n) => n.endsWith("_slot"))));
+				const sid = key.slice(8);
+				const fav = snap.ids.has(sid);
+				if (!cell || (starMode === "favorites" && !fav)) { clearRowStar(row, holder); continue; }
+
+				let slot = holder;
+				if (slot && (slot.parentElement !== row || slot.nextElementSibling !== null)) row.appendChild(slot);
+				if (!slot) { slot = document.createElement("span"); slot.className = ROW_STAR_SLOT_CLASS; row.appendChild(slot); }
+				slot.dataset.sessionId = sid;
+				if (resolveRowHasStatus(cell)) row.setAttribute("data-dsham-has-status", "true"); else row.removeAttribute("data-dsham-has-status");
+
+				let star = slot.querySelector<HTMLButtonElement>("." + ROW_STAR_CLASS);
+				if (!star) {
+					star = document.createElement("button"); star.type = "button"; star.className = ROW_STAR_CLASS;
+					const slotRef = slot;
+					star.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); void favoriteRow.toggle(slotRef.dataset.sessionId ?? ""); });
+					slot.appendChild(star);
+				}
+				if (fav) row.setAttribute("data-dsham-favorited", "true"); else row.removeAttribute("data-dsham-favorited");
+				if (slot.dataset.favorited === String(fav)) continue;
+				const label = translate()(fav ? "organizer.unfavorite" : "organizer.favorite");
+				slot.dataset.favorited = String(fav); star.setAttribute("aria-pressed", String(fav)); star.setAttribute("aria-label", label); star.title = label; star.innerHTML = starSvg(fav);
 			}
 		};
-		const archivedSetSchema = {
-			parse(input: unknown) {
-				const value = record(input);
-				if (typeof value !== "object" || value === null || Array.isArray(value)) throw new TypeError("result must be an object");
-				const ids = value.archivedSessionIds;
-				if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw new TypeError("archivedSessionIds must be a string array");
-				return value;
+
+		const applyVisibility = (rows: readonly HTMLElement[]) => {
+			const snap = favoriteRow.getSnapshot();
+			if (!enabled || !snap.ready) {
+				for (const r of rows) if (r.hasAttribute(FAVORITES_HIDDEN_ATTR)) r.removeAttribute(FAVORITES_HIDDEN_ATTR);
+				expansionClicks = 0; lastExpansion = null; stalledGroups.clear(); return;
 			}
+			const keys = rows.map((r) => r.getAttribute("data-row-key") ?? "");
+			const groupHasFav = favoriteGroupPredicate(snap.ids, ctx.workspaces.list?.getSnapshot?.()?.items ?? []);
+			const visible = favoritesOnlyVisibility(keys, { favorites: snap.ids, sessions: ctx.sessions.list?.getSnapshot?.()?.byId, groupHasFavorite: groupHasFav });
+			if (lastExpansion !== null) { if (rows.length <= lastExpansion.rows) stalledGroups.add(lastExpansion.key); lastExpansion = null; }
+			let expanding = false;
+			if (expansionClicks < 200) {
+				for (let i = 0; i < rows.length; i++) {
+					const k = keys[i];
+					if (!k.startsWith("overflow:") || rows[i].getAttribute("aria-expanded") !== "false") continue;
+					const gk = k.slice(9);
+					if (stalledGroups.has(gk) || !groupHasFav(gk)) continue;
+					try { (rows[i] as HTMLButtonElement).click(); expansionClicks++; lastExpansion = { key: gk, rows: rows.length }; expanding = true; }
+					catch (r) { console.warn("archive-manager: favorites-only expand failed", r); }
+					break;
+				}
+			}
+			for (let i = 0; i < rows.length; i++) {
+				if (visible[i]) { if (rows[i].hasAttribute(FAVORITES_HIDDEN_ATTR)) rows[i].removeAttribute(FAVORITES_HIDDEN_ATTR); }
+				else rows[i].setAttribute(FAVORITES_HIDDEN_ATTR, "true");
+			}
+			if (expanding) schedulePass();
 		};
-		const deletedSchema = {
-			parse(input: unknown) {
-				const value = record(input);
-				if (typeof value !== "object" || value === null || Array.isArray(value) || value.deleted !== true) throw new TypeError("deleted must be true");
-				return value;
-			}
-		};
-		const archivedBatchTargetSchema = {
-			parse(input: unknown) {
-				const value = record(input);
-				if (typeof value !== "object" || value === null || Array.isArray(value)) throw new TypeError("target must be an object");
-				if (value.scope === "all" || value.scope === "ungrouped") return value;
-				if (value.scope === "workspace" && typeof value.workspaceId === "string" && value.workspaceId.length > 0) return value;
-				if (value.scope === "sessions" && Array.isArray(value.sessionIds) && value.sessionIds.length > 0 && value.sessionIds.every((id) => typeof id === "string" && id.length > 0)) return value;
-				throw new TypeError("target.scope must be all, ungrouped, workspace with a non-empty workspaceId, or sessions with non-empty sessionIds");
-			}
-		};
-		const deletedBatchSchema = {
-			parse(input: unknown) {
-				const value = record(input);
-				if (typeof value !== "object" || value === null || Array.isArray(value)) throw new TypeError("result must be an object");
-				for (const key of ["requestedSessionIds", "deletedSessionIds", "skippedSessionIds"]) {
-					if (!Array.isArray(value[key]) || (value[key] as unknown[]).some((id) => typeof id !== "string")) throw new TypeError(`${key} must be a string array`);
-				}
-				if (!Array.isArray(value.failures) || value.failures.some((failure) => typeof failure !== "object" || failure === null || typeof failure.sessionId !== "string" || typeof failure.message !== "string")) throw new TypeError("failures must contain sessionId/message objects");
-				return value;
-			}
-		};
-		const archivedSessionMetadataSchema = {
-			parse(input: unknown) {
-				const value = record(input);
-				if (typeof value !== "object" || value === null || Array.isArray(value) || !Array.isArray(value.items)) throw new TypeError("result.items must be an array");
-				if (value.items.some((item) => typeof item !== "object" || item === null || typeof item.sessionId !== "string" || typeof item.createdAt !== "number" || !Number.isFinite(item.createdAt))) throw new TypeError("items must contain sessionId/createdAt objects");
-				return value;
-			}
-		};
-		const sessionMoveInputSchema = {
-			parse(value: unknown) {
-				const val = record(value);
-				if (!val || typeof val.sessionId !== "string" || !val.sessionId || typeof val.targetWorkspaceId !== "string" || !val.targetWorkspaceId) {
-					throw new TypeError("sessionId and targetWorkspaceId must be non-empty strings");
-				}
-				return { sessionId: val.sessionId, targetWorkspaceId: val.targetWorkspaceId };
-			}
-		};
-		const sessionMoveResultSchema = {
-			parse(value: unknown) {
-				const val = record(value);
-				if (!val || val.ok !== true) throw new TypeError("session move result must be ok: true");
-				return val;
-			}
-		};
-		/** alpha.1 读 schema.parse；alpha.2 只接受 create()。 */
-		function strictCodec(typeSymbol: string, schema: Schema<unknown>) {
-			return { mode: "strict", typeSymbol, create: () => schema, schema };
-		}
-		/**
-		* 客户端通过 `ctx.remote.$mount` 注册 workspaceRegistry 的远程方法。
-		* 调用走 typert gateway SRC 路径，不影响既有 `/api/workspace.*` 网关。
-		*/
-		const ARCHIVE_MANAGER_REMOTE = {
-			package: "@local/dsh-archive-personal",
-			descriptors: [
-				...favoriteInvocations(),
-				...discoveryInvocations(),
-				...cacheRebuildInvocations(),
-				{
-					id: "@local/dsh-archive-personal#workspaceRegistry/unarchiveSession",
-					service: "workspaceRegistry",
-					namespace: "workspaceRegistry",
-					method: "unarchiveSession",
-					invocation: { kind: "direct" },
-					parameters: [{
-						name: "sessionId",
-						wire: "sessionId",
-						source: "json",
-						codec: strictCodec("@deepseek-ai/dsh-session/types#SessionId", sessionIdSchema)
-					}],
-					result: strictCodec("@local/dsh-archive-personal/types#ArchivedSessionIds", archivedSetSchema),
-					sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
-				},
-				{
-					id: "@local/dsh-archive-personal#workspaceRegistry/deleteSession",
-					service: "workspaceRegistry",
-					namespace: "workspaceRegistry",
-					method: "deleteSession",
-					invocation: { kind: "direct" },
-					parameters: [{
-						name: "sessionId",
-						wire: "sessionId",
-						source: "json",
-						codec: strictCodec("@deepseek-ai/dsh-session/types#SessionId", sessionIdSchema)
-					}],
-					result: strictCodec("@local/dsh-archive-personal/types#Deleted", deletedSchema),
-					sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
-				},
-				{
-					id: "@local/dsh-archive-personal#workspaceRegistry/deleteArchivedSessions",
-					service: "workspaceRegistry",
-					namespace: "workspaceRegistry",
-					method: "deleteArchivedSessions",
-					invocation: { kind: "direct" },
-					parameters: [{
-						name: "target",
-						wire: "target",
-						source: "json",
-						codec: strictCodec("@local/dsh-archive-personal/types#ArchivedBatchTarget", archivedBatchTargetSchema)
-					}],
-					result: strictCodec("@local/dsh-archive-personal/types#DeletedBatch", deletedBatchSchema),
-					sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
-				},
-				{
-					id: "@local/dsh-archive-personal#workspaceRegistry/archivedSessionMetadata",
-					service: "workspaceRegistry",
-					namespace: "workspaceRegistry",
-					method: "archivedSessionMetadata",
-					invocation: { kind: "direct" },
-					parameters: [],
-					result: strictCodec("@local/dsh-archive-personal/types#ArchivedSessionMetadata", archivedSessionMetadataSchema),
-					sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
-				},
-				{
-					id: "@local/dsh-archive-personal#workspaceRegistry/diagnoseOrphanSubagents",
-					service: "workspaceRegistry",
-					namespace: "workspaceRegistry",
-					method: "diagnoseOrphanSubagents",
-					invocation: { kind: "direct" },
-					parameters: [],
-					result: strictCodec("@local/dsh-archive-personal/types#OrphanSubagentDiagnosis", {
-						parse(value: unknown) {
-							const val = record(value);
-							if (!val || typeof val.count !== "number" || !Array.isArray(val.items) || typeof val.totalSizeBytes !== "number") {
-								throw new TypeError("invalid orphan subagent diagnosis");
-							}
-							return val;
-						}
-					}),
-					sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
-				},
-				{
-					id: "@local/dsh-archive-personal#workspaceRegistry/cleanOrphanSubagents",
-					service: "workspaceRegistry",
-					namespace: "workspaceRegistry",
-					method: "cleanOrphanSubagents",
-					invocation: { kind: "direct" },
-					parameters: [{
-						name: "target",
-						wire: "target",
-						source: "json",
-						acceptsUndefined: true,
-						codec: strictCodec("@local/dsh-archive-personal/types#CleanOrphanTarget", {
-							parse(v: unknown) {
-								if (v === undefined || v === null) return {};
-								const val = record(v);
-								if (!val) throw new TypeError("target must be an object");
-								if (val.sessionIds !== undefined && (!Array.isArray(val.sessionIds) || val.sessionIds.some(id => typeof id !== "string"))) {
-									throw new TypeError("sessionIds must be an array of strings");
-								}
-								return val;
-							}
-						})
-					}],
-					result: strictCodec("@local/dsh-archive-personal/types#CleanOrphanResult", {
-						parse(value: unknown) {
-							const val = record(value);
-							if (!val || !Array.isArray(val.cleanedSessionIds) || !Array.isArray(val.skippedSessionIds) || !Array.isArray(val.failures)) {
-								throw new TypeError("invalid orphan subagent clean result");
-							}
-							return val;
-						}
-					}),
-					sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
-				},
-				{
-					id: "@local/dsh-archive-personal#workspaceRegistry/moveSessionToWorkspace",
-					service: "workspaceRegistry",
-					namespace: "workspaceRegistry",
-					method: "moveSessionToWorkspace",
-					invocation: { kind: "direct" },
-					parameters: [{
-						name: "input",
-						wire: "input",
-						source: "json",
-						codec: strictCodec("@local/dsh-archive-personal/types#SessionMoveInput", sessionMoveInputSchema)
-					}],
-					result: strictCodec("@local/dsh-archive-personal/types#SessionMoveResult", sessionMoveResultSchema),
-					sourceLocation: { file: "@local/dsh-archive-personal/lib/workspace.js", line: 1, column: 1 }
-				},
-			]
-		};
-		/**
-		 * 注入插件自己的样式表；同标识已存在就跳过（重复注册、热重载都安全）。
-		 * @param name - `data-plugin-css` 标识，同时作为 style 归属标记。
-		 * @param css - 样式文本。
-		 */
-		function ensurePluginStyle(name: string, css: string) {
-			if (typeof document === "undefined") return;
-			const existing = document.querySelector<HTMLStyleElement>("style[data-plugin-css=" + JSON.stringify(name) + "]");
-			if (existing !== null) {
-				if (existing.textContent !== css) existing.textContent = css;
-				return;
-			}
-			const tag = document.createElement("style");
-			tag.dataset.plugin = "@local/dsh-archive-personal";
-			tag.dataset.pluginCss = name;
-			tag.textContent = css;
-			document.head.appendChild(tag);
-		}
-		function removePluginStyle(name: string) {
-			if (typeof document === "undefined") return;
-			const tag = document.querySelector("style[data-plugin-css=" + JSON.stringify(name) + "]");
-			tag?.remove();
-		}
-		/** 危险操作确认按钮统一红色描边。宿主哈希类名随版本变，不再引用。 */
-		const DANGER_BUTTON_CSS = ".dsham_btnDanger:not(:disabled){color:var(--dsw-alias-state-error-primary,#ef7272);border-color:var(--dsw-alias-state-error-primary,#ef7272)}";
-		ensurePluginStyle("dsh-archive-manager/DangerButton.css", DANGER_BUTTON_CSS);
-		/** 图标按钮类同时用于设置页宿主按钮和侧栏原生按钮，必须全局注入，否则侧栏先于设置页渲染时没有样式。 */
-		const ICON_ACTION_CSS = ".dsham_iconAction{display:inline-flex!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;width:22px!important;min-width:22px!important;height:22px!important;padding:0!important;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm,8px)!important;background:transparent;color:var(--dsw-alias-label-secondary)}.dsham_iconAction:not(:disabled):hover{color:var(--dsw-alias-link,#4176e6)!important;border-color:var(--dsw-alias-link,#4176e6)!important}.dsham_iconAction.dsham_iconDanger{color:var(--dsw-alias-state-error-primary,#ef7272)!important;border-color:var(--dsw-alias-state-error-primary,#ef7272)!important}.dsham_iconAction.dsham_iconDanger:not(:disabled):hover{color:var(--dsw-alias-state-error-primary,#ef7272)!important;border-color:var(--dsw-alias-state-error-primary,#ef7272)!important}.dsham_iconAction svg{width:16px!important;height:16px!important;flex:none!important}"
-			+ ".dsham_settingsGroup .dsham_iconAction{width:30px!important;min-width:30px!important;height:30px!important;border-color:transparent;background:transparent}"
-			+ ".dsham_settingsGroup .dsham_iconAction:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover)}"
-			+ "@media(pointer:coarse){.dsham_settingsGroup .dsham_iconAction{width:40px!important;min-width:40px!important;height:40px!important}}";
-		ensurePluginStyle("dsh-archive-manager/IconAction.css", ICON_ACTION_CSS);
-		/** 模态与确认卡片基础样式全局注入，防止侧栏触发删除时因未进过设置页而无样式。 */
-		const ARCHIVE_MODAL_CSS = ".dsham_modalRoot{box-sizing:border-box;position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;border:0;background:transparent;color:inherit;padding:clamp(8px,3vw,24px)}.dsham_modalRoot[open]{display:grid;place-items:center}.dsham_modalRoot::backdrop{background:transparent}.dsham_modalMask{position:absolute;inset:0;background:var(--dsw-alias-bg-mask-1,rgb(0 0 0 / 45%));backdrop-filter:var(--dsw-mask-blur,blur(16px));-webkit-backdrop-filter:var(--dsw-mask-blur,blur(16px))}.dsham_modalDialog{position:relative;display:flex;flex-direction:column;gap:12px;box-sizing:border-box;max-width:calc(100vw - 48px);max-height:min(85vh,760px);padding:22px 24px 20px;overflow:hidden;border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.2));border-radius:var(--dsw-radius-panel,28px);background-color:var(--dsw-alias-surface-overlay,var(--dsw-alias-bg-base,Canvas));background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-surface-overlay,Canvas));backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent,0 16px 40px rgb(0 0 0 / 24%))}.dsham_modalHeader{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none}.dsham_modalHeader h2,.dsham_modalDialog h2{margin:0;font-size:16px;line-height:24px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}.dsham_modalClose{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:28px;height:28px;padding:0;border:none;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none;transition:background-color .15s ease,color .15s ease}.dsham_modalClose:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.dsham_modalClose svg{display:block;width:14px;height:14px}.dsham_modalDialog>p{margin:0;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px}.dsham_modalBody{display:flex;flex-direction:column;gap:12px;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}.dsham_modalFooter{display:flex;flex:none;align-items:center;justify-content:flex-end;gap:8px}.dsham_modalWide{width:min(900px,calc(100vw - 48px))!important;max-height:min(88vh,820px)!important}.dsham_modalWide .dsham_modalBody{overflow:hidden}.dsham_modalWide .dsham_previewMessages{max-height:none;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}";
-		ensurePluginStyle("dsh-archive-manager/Modal.css", ARCHIVE_MODAL_CSS);
-		/** 侧边栏行内就地确认卡片样式：完全对齐官方原生 MenuSurface 材质与无箭头悬浮设计 */
-		const SIDEBAR_POPOVER_CSS = ".dsham_sidebarCardRoot{position:fixed;inset:0;z-index:1200;pointer-events:none}.dsham_sidebarCardBackdrop{position:fixed;inset:0;pointer-events:auto;background:transparent}.dsham_sidebarCard{position:fixed;pointer-events:auto;box-sizing:border-box;width:290px;max-height:calc(100vh - 32px);overflow-y:auto;padding:16px 18px 14px;border-radius:var(--dsw-radius-lg,14px);background:var(--dsw-menu-surface-fill);backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));-webkit-backdrop-filter:var(--dsw-menu-backdrop-filter,blur(40px) saturate(150%));border:none;box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-label-primary);display:flex;flex-direction:column;gap:8px}.dsham_sidebarCardTitle{margin:0;font-size:14px;font-weight:600;line-height:20px;color:var(--dsw-alias-label-primary)}.dsham_sidebarCardDesc{margin:0;font-size:13px;line-height:18px;color:var(--dsw-alias-label-secondary)}.dsham_sidebarCardError{margin-top:2px;font-size:12px;line-height:16px;color:var(--dsw-alias-state-error-primary,#ef7272);white-space:pre-line}.dsham_sidebarCardFooter{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:10px}.dsham_sidebarCardBtn{border:none;background:transparent;padding:5px 12px;border-radius:var(--dsw-radius-sm,6px);font:inherit;font-size:13px;font-weight:500;line-height:18px;cursor:pointer;transition:background-color .15s ease,opacity .15s ease}.dsham_sidebarCardBtnCancel{color:var(--dsw-alias-label-primary)}.dsham_sidebarCardBtnCancel:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}.dsham_sidebarCardBtnDanger{color:var(--dsw-alias-state-error-primary,#ef7272)}.dsham_sidebarCardBtnDanger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger,#f25a5a26)}.dsham_sidebarCardBtn:disabled{opacity:.4;cursor:default}";
-		ensurePluginStyle("dsh-archive-manager/SidebarPopover.css", SIDEBAR_POPOVER_CSS);
-		/**
-		 * 移动会话二级悬浮菜单样式：容器本身交给宿主 MenuSurface 原语（材质、毛玻璃、锚点与 macOS 底衬都由宿主负责），
-		 * 这里只补定位、滚动方式与无 MenuItemButton 时的回退按钮样式，避免自绘材质与宿主主题脱节。
-		 */
-		const MOVE_SUBMENU_CSS = `.dsham_moveSessionWrap{position:relative}
-.dsham_moveSubmenu{position:fixed;z-index:1100;min-width:160px;max-width:280px;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;padding:4px;display:flex;flex-direction:column;gap:0;border:none;border-radius:var(--dsw-radius-lg,14px);box-shadow:var(--dsw-elevation-prominent,0 6px 20px rgba(0,0,0,.45));color:var(--dsw-alias-label-primary,#ededed);isolation:isolate}
-.dsham_moveSubmenu::before{content:'';position:absolute;top:0;bottom:0;left:-6px;width:8px}
-.dsham_moveSubmenu[data-dsham-side="left"]::before{left:auto;right:-6px}
-.dsham_moveSubmenu::-webkit-scrollbar{width:0px;height:0px;display:none}
-.dsham_moveSubmenu{scrollbar-width:none;-ms-overflow-style:none}
-.dsham_moveSubmenuEmpty{padding:8px 10px;font-size:12px;color:var(--dsw-alias-label-tertiary,#888)}`;
-		ensurePluginStyle("dsh-archive-manager/MoveSubmenu.css", MOVE_SUBMENU_CSS);
-		/** 工作区右键菜单：归档工作区与官方删除工作区紧贴在同一区域，消除两者之间的分割线 */
-		const WORKSPACE_MENU_GROUP_CSS = "div:has([data-dsham-archive-icon]) + div[role=\"separator\"],div:has([data-dsham-archive-icon]) + div[class*=\"separator\"],div:has(svg[data-dsham-archive-icon]) + div[role=\"separator\"],div:has(svg[data-dsham-archive-icon]) + [class*=\"separator\"]{display:none!important}";
-		ensurePluginStyle("dsh-archive-manager/WorkspaceMenuGroup.css", WORKSPACE_MENU_GROUP_CSS);
-		/**
-		 * 收藏星住在一个**独立容器**里，容器紧跟在宿主的前导格（`_slot`，状态点/定时标记）之后：
-		 * 前导格永远是 16px，所以容器的起点恒定，不管格子里是空的还是转圈图标，星的位置都不变。
-		 * 未收藏且未悬停时容器 `display:none`（不占任何宽度）；已收藏或悬停本行时容器出现，
-		 * 星在里面 16×16 命中区 / 14px 图标，两种状态同一个元素。
-		 */
-		/** 星形路径：DOM 注入、菜单行克隆和 React 菜单项共用一份，避免三处漂移。 */
-		const STAR_PATH = "M8 1.75l1.934 3.918 4.324.628-3.129 3.05.738 4.306L8 11.618l-3.867 2.034.738-4.306-3.129-3.05 4.324-.628L8 1.75z";
-		/**
-		 * 星标 SVG 字符串。
-		 * @param filled - 已收藏为实心，否则描边。
-		 * @returns 14×14 的 svg 标记。
-		 */
-		function starSvg(filled: boolean): string {
-			return filled
-				? '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="' + STAR_PATH + '"/></svg>'
-				: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="' + STAR_PATH + '"/></svg>';
-		}
-		/**
-		 * 检测会话前导插槽内是否包含非空闲的活跃状态指示器（如运行中 spinner 或审批警告点）。
-		 * 宿主在 primaryStatus.state !== "idle" 时会在前导格渲染带 [data-state] 属性的 StateDot。
-		 */
-		function resolveRowHasStatus(cell: Element | null): boolean {
-			return Boolean(cell?.querySelector("[data-state]"));
-		}
-		const ROW_FAVORITE_BASE_CSS = "[data-row-key^='session:']{position:relative}"
-			+ ".dsham_starSlot{display:none;position:absolute;left:calc(8px + var(--dsh-workspace-indent,0px));inset-inline-start:calc(8px + var(--dsh-workspace-indent,0px));top:50%;transform:translateY(-50%);align-items:center;justify-content:center;box-sizing:border-box;width:16px;height:20px;z-index:1;pointer-events:none}"
-			+ ".dsham_starSlot[data-favorited='true']{display:inline-flex;pointer-events:auto}"
-			+ "[data-row-key^='session:'][data-dsham-favorited='true']:not([data-dsham-has-status='true'])>span:first-child:not(:has([data-state])){opacity:0}"
-			+ "[data-row-key^='session:'][data-dsham-has-status='true']>span:first-child,[data-row-key^='session:']>span:first-child:has([data-state]){opacity:1}"
-			+ "[data-row-key^='session:'][data-dsham-has-status='true'] .dsham_starSlot,[data-row-key^='session:']:has(>span:first-child [data-state]) .dsham_starSlot{width:10px;height:10px;top:auto;bottom:3px;left:calc(15px + var(--dsh-workspace-indent,0px));inset-inline-start:calc(15px + var(--dsh-workspace-indent,0px));transform:none}"
-			+ "[data-row-key^='session:'][data-dsham-has-status='true'] .dsham_rowStar,[data-row-key^='session:']:has(>span:first-child [data-state]) .dsham_rowStar{width:10px;height:10px}"
-			+ "[data-row-key^='session:'][data-dsham-has-status='true'] .dsham_rowStar svg,[data-row-key^='session:']:has(>span:first-child [data-state]) .dsham_rowStar svg{width:10px;height:10px;filter:drop-shadow(0 0 1px rgba(0,0,0,0.85))}"
-			+ ".dsham_rowStar{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:16px;height:16px;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;flex:none;border-radius:var(--dsw-radius-xs,4px)}"
-			+ ".dsham_starSlot[data-favorited='true'] .dsham_rowStar{color:#e8b931}"
-			+ ".dsham_rowStar svg{display:block;width:16px;height:16px;flex:none}";
-		const ROW_FAVORITE_HOVER_CSS = "[data-row-key^='session:']:hover .dsham_starSlot{display:inline-flex;pointer-events:auto}"
-			+ "[data-row-key^='session:']:hover>span:first-child:not(:has([data-state])){opacity:0}";
-		ensurePluginStyle("dsh-archive-manager/RowFavorite.css", ROW_FAVORITE_BASE_CSS);
-		/**
-		 * 主界面「只看收藏」筛选：官方视图选项菜单是一份普通数组、没有插槽，
-		 * 所以沿用本插件既有的 DOM 做法——按文案找到「仅显示已归档」那一行后克隆它，
-		 * 插入一行自己的开关；列表侧只给非收藏行打隐藏属性，不改任何数据。
-		 */
-		const WORKSPACE_FAVORITES_ONLY_KEY = "dsh-archive-manager:workspace-favorites-only";
-		const FAVORITES_HIDDEN_ATTR = "data-dsham-favorites-hidden";
-		const FAVORITES_ONLY_MARKER = "data-dsham-favorites-only";
-		const ROW_STAR_CLASS = "dsham_rowStar";
-		const ROW_STAR_SLOT_CLASS = "dsham_starSlot";
-		/** 官方 onlyArchived 行的全部 8 门语言文案，用来在视图选项菜单里定位筛选分组。 */
-		const ONLY_ARCHIVED_TEXTS = [
-			"仅显示已归档",
-			"Archived only",
-			"アーカイブのみ",
-			"Sólo archivado",
-			"Archivé uniquement",
-			"Nur archiviert",
-			"Только в архиве",
-			"Somente arquivado",
-			"Только архивные"
-		];
-		/** 工作区右键「筛选会话」二级菜单的跟随全局文案（各语言），用于排除右键/子菜单 */
-		const FOLLOW_GLOBAL_TEXTS = [
-			"跟随全局",
-			"Follow global",
-			"跟隨全域",
-			"跟隨全局",
-			"全体に従う",
-			"Global folgen",
-			"Suivre le global",
-			"Seguir global",
-			"Следовать глобальным"
-		];
-		const FAVORITES_FILTER_CSS = "[data-dsham-favorites-hidden='true']{display:none!important}" + "button[data-dsham-favorites-only='true'][data-active='true']::after{content:\"\\2713\";margin-left:auto;padding-left:12px;font-size:12px;line-height:1;color:var(--dsw-alias-state-business-primary,#3b82f6)}";
-		ensurePluginStyle("dsh-archive-manager/FavoritesFilter.css", FAVORITES_FILTER_CSS);
-		function readWorkspaceFavoritesOnly(): boolean {
-			try { return window.localStorage.getItem(WORKSPACE_FAVORITES_ONLY_KEY) === "1"; }
-			catch { return false; }
-		}
-		function writeWorkspaceFavoritesOnly(value: boolean) {
-			try { window.localStorage.setItem(WORKSPACE_FAVORITES_ONLY_KEY, value ? "1" : "0"); }
-			catch { /* 隐私模式下 localStorage 不可写：筛选只在本次会话生效。 */ }
-		}
-		/**
-		 * 计算侧栏行在「只看收藏」下的可见性。空白占位会话（新会话行）不参与收藏，
-		 * 但保留可见，否则打开筛选后连新建入口都没了。
-		 * @param rows - 按 DOM 顺序排列的 `data-row-key` 值。
-		 * @param options - 收藏集合与当前会话摘要。
-		 * @returns 与 rows 等长的可见性数组。
-		 */
-		function favoritesOnlyVisibility(rows: readonly string[], options: { favorites: ReadonlySet<string>; sessions?: Record<string, { blank?: boolean } | undefined>; groupHasFavorite?: (groupKey: string) => boolean }): boolean[] {
-			const visibleSession = (sessionId: string) => options.favorites.has(sessionId) || options.sessions?.[sessionId]?.blank === true;
-			const groupHasVisible = new Map<string, boolean>();
-			let currentGroup: string | null = null;
-			for (const key of rows) {
-				if (key.startsWith("workspace:")) {
-					currentGroup = key;
-					groupHasVisible.set(key, false);
-					continue;
-				}
-				if (key.startsWith("session:") && currentGroup !== null && visibleSession(key.slice("session:".length))) groupHasVisible.set(currentGroup, true);
-			}
-			return rows.map((key) => {
-				if (key.startsWith("session:")) return visibleSession(key.slice("session:".length));
-				if (key.startsWith("workspace:")) return groupHasVisible.get(key) === true || options.groupHasFavorite?.(key.slice("workspace:".length)) === true;
-				// 溢出项（展开其余 N 个）会重新露出被筛掉的会话，筛选期间一律收起。
-				if (key.startsWith("overflow:")) return false;
-				return true;
-			});
-		}
-		/**
-		 * 折叠组里的收藏可能还没渲染成行，用工作区快照判断「这一组里有没有收藏」。
-		 * @param favorites - 当前收藏集合。
-		 * @param items - 工作区快照（含各自的 sessionIds）。
-		 * @returns 判断分组键（workspaceId 或 `ungrouped`）是否含收藏。
-		 */
-		function favoriteGroupPredicate(favorites: ReadonlySet<string>, items: readonly ClientWorkspace[]): (groupKey: string) => boolean {
-			const withFavorite = new Map<string, boolean>();
-			const grouped = new Set<string>();
-			for (const workspace of items) {
-				let found = false;
-				for (const sessionId of workspace.sessionIds) {
-					grouped.add(sessionId);
-					if (favorites.has(sessionId)) found = true;
-				}
-				withFavorite.set(workspace.workspaceId, found);
-			}
-			let ungrouped = false;
-			for (const sessionId of favorites) if (!grouped.has(sessionId)) { ungrouped = true; break; }
-			return (groupKey) => (groupKey === "" || groupKey === "ungrouped") ? ungrouped : withFavorite.get(groupKey) === true;
-		}
-		/**
-		 * 主界面「只看收藏」：在官方「视图选项 → 筛选会话」里插入一行开关，打开后
-		 * 侧栏只保留收藏的会话（空白的新会话占位仍然可见）。筛选只改 DOM 可见性，
-		 * 不动会话、不动归档集合，关掉开关立刻还原。
-		 * @param ctx - 客户端根上下文（读会话摘要、订阅列表变更）。
-		 * @param favoriteRow - 共享收藏存储。
-		 * @param t - 本插件命名空间的文案。
-		 * @returns 开关状态、订阅与销毁句柄。
-		 */
-		function setupWorkspaceFavoritesOnly(ctx: ClientContext, favoriteRow: FavoriteRowStore, translate: () => Translate, getStarMode?: () => FavoriteStarMode | boolean) {
-			const noop = {
-				dispose: () => {},
-				setFavoriteStarEnabled: (_: boolean) => {},
-				isFavoriteStarEnabled: () => true,
-				setFavoriteStarMode: (_: FavoriteStarMode) => {},
-				getFavoriteStarMode: () => "all" as FavoriteStarMode,
-			};
-			if (typeof document === "undefined" || typeof document.addEventListener !== "function" || typeof MutationObserver === "undefined") return noop;
-			let enabled = readWorkspaceFavoritesOnly();
-			const resolveStarMode = (val: unknown): FavoriteStarMode => {
-				if (val === "all" || val === "favorites" || val === "none") return val;
-				if (val === false) return "none";
-				return "all";
-			};
-			let starMode: FavoriteStarMode = typeof getStarMode === "function" ? resolveStarMode(getStarMode()) : "all";
-			let disposed = false;
-			let passQueued = false;
-			const updateStarStyle = () => {
-				if (starMode === "all") {
-					ensurePluginStyle("dsh-archive-manager/RowFavorite.css", ROW_FAVORITE_BASE_CSS + ROW_FAVORITE_HOVER_CSS);
-				} else if (starMode === "favorites") {
-					ensurePluginStyle("dsh-archive-manager/RowFavorite.css", ROW_FAVORITE_BASE_CSS);
-				} else {
-					removePluginStyle("dsh-archive-manager/RowFavorite.css");
-				}
-			};
-			updateStarStyle();
-			const onStarToggle = (event: Event) => {
-				const custom = event as CustomEvent<{ mode?: FavoriteStarMode; enabled?: boolean }>;
-				if (custom?.detail?.mode === "all" || custom?.detail?.mode === "favorites" || custom?.detail?.mode === "none") {
-					starMode = custom.detail.mode;
-				} else if (typeof custom?.detail?.enabled === "boolean") {
-					starMode = custom.detail.enabled ? "all" : "none";
-				} else if (typeof getStarMode === "function") {
-					starMode = resolveStarMode(getStarMode());
-				}
-				updateStarStyle();
-				schedulePass();
-			};
-			if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-				window.addEventListener("dsham-favorite-star-toggle", onStarToggle);
-			}
-			/** 每次筛选最多点开多少组折叠：点一次宿主只展开 5 条，超大组需要多轮，这里兜住失控。 */
-			let expansionClicks = 0;
-			const MAX_EXPANSION_CLICKS = 200;
-			/** 上一次展开尝试；下一次渲染没多出行就说明宿主没展开，别再点同一组。 */
-			let lastExpansion: { key: string; rows: number } | null = null;
-			const stalledGroups = /* @__PURE__ */ new Set<string>();
-			/**
-			 * 星标放在宿主前导格之后的独立容器里：前导格恒为 16px，所以容器起点固定，
-			 * 格子里有转圈图标/状态点也不会让星标左右移动。未收藏且未悬停时容器不渲染（零占位），
-			 * 已收藏或悬停本行时容器出现，星在里面常驻，尺寸始终一致。
-			 */
-			const ensureRowStars = (rows: readonly HTMLElement[]) => {
-				if (starMode === "none") {
-					for (const row of rows) {
-						const holder = Array.from(row.children).find((child): child is HTMLElement => child.classList.contains(ROW_STAR_SLOT_CLASS));
-						holder?.remove();
-						row.removeAttribute("data-dsham-favorited");
-						row.removeAttribute("data-dsham-has-status");
-					}
-					return;
-				}
-				const snapshot = favoriteRow.getSnapshot();
-				for (const row of rows) {
-					const key = row.getAttribute("data-row-key") ?? "";
-					if (!key.startsWith("session:")) continue;
-					const sessionId = key.slice("session:".length);
-					let holder = Array.from(row.children).find((child): child is HTMLElement => child.classList.contains(ROW_STAR_SLOT_CLASS)) ?? null;
-					const cell = Array.from(row.children).find((child) => child.tagName === "SPAN" && Array.from(child.classList).some((name) => name === "slot" || name.endsWith("_slot"))) ?? null;
-					if (cell === null) {
-						holder?.remove();
-						row.removeAttribute("data-dsham-favorited");
-						row.removeAttribute("data-dsham-has-status");
-						continue;
-					}
-					if (!snapshot.ready) {
-						holder?.remove();
-						row.removeAttribute("data-dsham-favorited");
-						row.removeAttribute("data-dsham-has-status");
-						continue;
-					}
-					const favorited = snapshot.ids.has(sessionId);
-					if (starMode === "favorites" && !favorited) {
-						holder?.remove();
-						row.removeAttribute("data-dsham-favorited");
-						row.removeAttribute("data-dsham-has-status");
-						continue;
-					}
-					if (holder !== null && (holder.parentElement !== row || holder.nextElementSibling !== null)) {
-						row.appendChild(holder);
-					}
-					if (holder === null) {
-						holder = document.createElement("span");
-						holder.className = ROW_STAR_SLOT_CLASS;
-						row.appendChild(holder);
-					}
-					holder.dataset.sessionId = sessionId;
-					const hasStatus = resolveRowHasStatus(cell);
-					if (hasStatus) row.setAttribute("data-dsham-has-status", "true");
-					else row.removeAttribute("data-dsham-has-status");
-					let star = holder.querySelector<HTMLButtonElement>("." + ROW_STAR_CLASS);
-					if (star === null) {
-						star = document.createElement("button");
-						star.type = "button";
-						star.className = ROW_STAR_CLASS;
-						star.addEventListener("click", (event) => {
-							event.preventDefault();
-							event.stopPropagation();
-							void favoriteRow.toggle(holder?.dataset.sessionId ?? "");
-						});
-						holder.appendChild(star);
-					}
-					if (favorited) row.setAttribute("data-dsham-favorited", "true");
-					else row.removeAttribute("data-dsham-favorited");
-					if (holder.dataset.favorited === String(favorited)) continue;
-					const label = translate()(favorited ? "organizer.unfavorite" : "organizer.favorite");
-					holder.dataset.favorited = String(favorited);
-					star.setAttribute("aria-pressed", String(favorited));
-					star.setAttribute("aria-label", label);
-					star.title = label;
-					star.innerHTML = starSvg(favorited);
-				}
-			};
-			const applyVisibility = (rows: readonly HTMLElement[]) => {
-				const snapshot = favoriteRow.getSnapshot();
-				if (!enabled || !snapshot.ready) {
-					for (const row of rows) if (row.hasAttribute(FAVORITES_HIDDEN_ATTR)) row.removeAttribute(FAVORITES_HIDDEN_ATTR);
-					expansionClicks = 0;
-					lastExpansion = null;
-					stalledGroups.clear();
-					return;
-				}
-				const keys = rows.map((row) => row.getAttribute("data-row-key") ?? "");
-				// 折叠组里的收藏可能还没渲染成行：用快照补一次分组判定，避免误判整组为空。
-				const groupHasFavorite = favoriteGroupPredicate(snapshot.ids, ctx.workspaces.list?.getSnapshot?.()?.items ?? []);
-				const visible = favoritesOnlyVisibility(keys, {
-					favorites: snapshot.ids,
-					sessions: ctx.sessions.list?.getSnapshot?.()?.byId,
-					groupHasFavorite
-				});
-				// 折叠会吞掉「第 6 条以后」的收藏：先点开这一组的溢出按钮，再隐藏非收藏行。
-				if (lastExpansion !== null) {
-					if (rows.length <= lastExpansion.rows) stalledGroups.add(lastExpansion.key);
-					lastExpansion = null;
-				}
-				let expanding = false;
-				if (expansionClicks < MAX_EXPANSION_CLICKS) {
-					for (let index = 0; index < rows.length; index += 1) {
-						const row = rows[index];
-						const key = keys[index];
-						if (!key.startsWith("overflow:") || row.getAttribute("aria-expanded") !== "false") continue;
-						const groupKey = key.slice("overflow:".length);
-						if (stalledGroups.has(groupKey) || !groupHasFavorite(groupKey)) continue;
-						try {
-							(row as HTMLButtonElement).click();
-							expansionClicks += 1;
-							lastExpansion = { key: groupKey, rows: rows.length };
-							expanding = true;
-						}
-						catch (reason) { console.warn("archive-manager: favorites-only expand failed", reason); }
-						break;
-					}
-				}
-				for (let index = 0; index < rows.length; index += 1) {
-					const row = rows[index];
-					if (visible[index]) {
-						if (row.hasAttribute(FAVORITES_HIDDEN_ATTR)) row.removeAttribute(FAVORITES_HIDDEN_ATTR);
-					}
-					else row.setAttribute(FAVORITES_HIDDEN_ATTR, "true");
-				}
-				if (expanding) schedulePass();
-			};
-			const isContextMenuOrSubmenu = (menu: HTMLElement): boolean => {
-				if (typeof menu.matches === "function" && menu.matches('[data-context-menu], [data-contextual]')) return true;
-				if (menu.hasAttribute("data-context-menu") || menu.hasAttribute("data-contextual")) return true;
-				if (Boolean(menu.closest?.('[data-context-menu], [data-contextual]'))) return true;
-				if (menu.hasAttribute("data-submenu-layout")) return true;
-				if (typeof menu.style?.getPropertyValue === "function" && menu.style.getPropertyValue("--dsh-submenu-parent") !== "") return true;
-				if (/(?:^|\s|_)submenu(?:$|\s|_)/i.test(menu.className)) return true;
-				if (Boolean(menu.parentElement?.closest?.('[role="menu"]'))) return true;
-				if (Boolean(menu.querySelector?.("button[data-menu-back]"))) return true;
-				const hasFollowGlobal = Array.from(menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')).some((btn) => {
-					const text = btn.textContent ?? "";
-					return FOLLOW_GLOBAL_TEXTS.some((item) => text.includes(item));
-				});
-				if (hasFollowGlobal) return true;
-				return false;
-			};
-			const buildMenuRow = (anchor: HTMLButtonElement): HTMLDivElement | null => {
-				const wrap = anchor.parentElement;
-				if (wrap === null || wrap.getAttribute("role") === "menu" || wrap.getAttribute("role") === "menubar") return null;
+
+		const isContextOrSubmenu = (m: HTMLElement) =>
+			Boolean(m.matches?.("[data-context-menu], [data-contextual]") || m.hasAttribute("data-context-menu") || m.hasAttribute("data-contextual") || m.hasAttribute("data-submenu-layout") || m.closest?.("[data-context-menu], [data-contextual]") || m.style?.getPropertyValue?.("--dsh-submenu-parent") || /(?:^|\s|_)submenu(?:$|\s|_)/i.test(m.className) || m.parentElement?.closest?.('[role="menu"]') || m.querySelector?.("button[data-menu-back]") || Array.from(m.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')).some((b) => FOLLOW_GLOBAL_TEXTS.some((t) => (b.textContent ?? "").includes(t))));
+
+		const injectMenuRows = () => {
+			if (disposed) return;
+			for (const b of document.querySelectorAll<HTMLButtonElement>(`button[${FAVORITES_ONLY_MARKER}]`)) { b.dataset.active = String(enabled); b.setAttribute("aria-checked", String(enabled)); }
+			for (const menu of document.querySelectorAll<HTMLElement>('[role="menu"]')) {
+				if (isContextOrSubmenu(menu) || menu.querySelector(`[${FAVORITES_ONLY_MARKER}]`) !== null) continue;
+				const anchor = Array.from(menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')).find((i) => i.closest?.('[role="menu"]') === menu && ONLY_ARCHIVED_TEXTS.some((t) => (i.textContent ?? "").includes(t)));
+				const wrap = anchor?.parentElement;
+				if (!anchor || !wrap || wrap === menu || wrap.getAttribute("role") === "menu" || wrap.getAttribute("role") === "menubar" || !wrap.parentElement || (menu.contains && !menu.contains(wrap.parentElement))) continue;
 				const clone = wrap.cloneNode(true) as HTMLDivElement;
-				const button = clone.querySelector<HTMLButtonElement>('button[role="menuitem"]');
-				if (button === null) return null;
-				const spans = Array.from(button.querySelectorAll<HTMLElement>("span"));
-				const icon = spans[0] ?? null;
-				const label = spans[spans.length - 1] ?? null;
-				if (icon !== null) icon.innerHTML = starSvg(false);
-				if (label !== null) label.textContent = translate()("organizer.favoritesOnly");
-				// 宿主的勾选图标是 CSS Module 类名，克隆不到就用自己的 ::after 勾号。
-				for (const svg of Array.from(button.querySelectorAll("svg"))) if (svg.closest("span") === null) svg.remove();
-				button.setAttribute(FAVORITES_ONLY_MARKER, "true");
-				button.setAttribute("role", "menuitemcheckbox");
-				button.dataset.active = String(enabled);
-				button.setAttribute("aria-checked", String(enabled));
-				button.setAttribute("aria-label", translate()("organizer.favoritesOnly"));
-				button.onclick = (event: MouseEvent) => {
-					event.preventDefault();
-					event.stopPropagation();
-					toggle();
+				const btn = clone.querySelector<HTMLButtonElement>('button[role="menuitem"]');
+				if (!btn) continue;
+				const spans = Array.from(btn.querySelectorAll<HTMLElement>("span"));
+				if (spans[0]) spans[0].innerHTML = starSvg(false);
+				if (spans.at(-1)) spans.at(-1)!.textContent = translate()("organizer.favoritesOnly");
+				for (const svg of Array.from(btn.querySelectorAll("svg"))) if (!svg.closest("span")) svg.remove();
+				btn.setAttribute(FAVORITES_ONLY_MARKER, "true"); btn.setAttribute("role", "menuitemcheckbox");
+				btn.dataset.active = String(enabled); btn.setAttribute("aria-checked", String(enabled)); btn.setAttribute("aria-label", translate()("organizer.favoritesOnly"));
+				btn.onclick = (ev: MouseEvent) => {
+					ev.preventDefault(); ev.stopPropagation();
+					enabled = !enabled; retriesLeft = 20; expansionClicks = 0; lastExpansion = null; stalledGroups.clear();
+					try { window.localStorage.setItem(FAVORITES_ONLY_STORAGE_KEY, enabled ? "1" : "0"); } catch {}
+					schedulePass();
 					document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 				};
-				return clone;
-			};
-			const injectMenuRows = () => {
-				if (disposed) return;
-				for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>("button[" + FAVORITES_ONLY_MARKER + "]"))) {
-					// 菜单没关就走完一轮时，桌面上的勾选也要跟上当前状态。
-					button.dataset.active = String(enabled);
-					button.setAttribute("aria-checked", String(enabled));
-				}
-				for (const menu of Array.from(document.querySelectorAll<HTMLElement>('[role="menu"]'))) {
-					if (isContextMenuOrSubmenu(menu)) continue;
-					const anchor = Array.from(menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')).find((item) => {
-						if (item.closest?.('[role="menu"]') !== menu) return false;
-						const text = item.textContent ?? "";
-						return ONLY_ARCHIVED_TEXTS.some((target) => text.includes(target));
-					});
-					if (anchor === undefined) continue;
-					if (menu.querySelector("[" + FAVORITES_ONLY_MARKER + "]") !== null) continue;
-					const wrap = anchor.parentElement;
-					if (wrap === null || wrap === menu || wrap.getAttribute("role") === "menu" || wrap.getAttribute("role") === "menubar") continue;
-					if (wrap.parentElement === null || (typeof menu.contains === "function" && !menu.contains(wrap.parentElement))) continue;
-					const row = buildMenuRow(anchor);
-					if (row !== null) wrap.parentElement?.insertBefore(row, wrap.nextSibling);
-				}
-			};
-			let passTimer: ReturnType<typeof setTimeout> | null = null;
-			let passRaf: number | null = null;
-			const schedulePass = () => {
-				if (passQueued || disposed) return;
-				passQueued = true;
-				const run = () => {
-					passQueued = false;
-					passTimer = null;
-					passRaf = null;
-					if (disposed || typeof document === "undefined") return;
+				wrap.parentElement.insertBefore(clone, wrap.nextSibling);
+			}
+		};
+
+		const observer = new MutationObserver((records) => { if (!mutating && mutationTouches(records, '[data-row-key], [role="menu"]')) schedulePass(); });
+		const schedulePass = () => {
+			if (passQueued || disposed) return;
+			passQueued = true;
+			const run = () => {
+				passQueued = false; passTimer = null; passRaf = null;
+				if (disposed || typeof document === "undefined") return;
+				mutating = true;
+				try {
 					const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-row-key]"));
-					injectMenuRows();
-					ensureRowStars(rows);
-					applyVisibility(rows);
-					if (!favoriteRow.getSnapshot().ready) scheduleRetry();
-				};
-				if (typeof requestAnimationFrame === "function") passRaf = requestAnimationFrame(run);
-				else passTimer = setTimeout(run, 16);
-			};
-			const toggle = () => {
-				enabled = !enabled;
-				retriesLeft = 20;
-				expansionClicks = 0;
-				lastExpansion = null;
-				stalledGroups.clear();
-				writeWorkspaceFavoritesOnly(enabled);
-				schedulePass();
-			};
-			/** 客户端启动时 remote 还没挂上，第一次读收藏会失败：稍后重试，别把空集合当成结果。 */
-			let retryTimer: ReturnType<typeof setTimeout> | null = null;
-			let retriesLeft = 20;
-			const scheduleRetry = () => {
-				if (retryTimer !== null || disposed || retriesLeft <= 0) return;
-				retriesLeft -= 1;
-				retryTimer = setTimeout(() => {
-					retryTimer = null;
-					void favoriteRow.ensure();
-					schedulePass();
-				}, 600);
-			};
-			const observer = new MutationObserver((records) => {
-				if (mutationTouches(records, '[data-row-key], [role="menu"]')) schedulePass();
-			});
-			observer.observe(document.body, { childList: true, subtree: true });
-			// 行组件挂载前就把收藏读进来，避免开关先出现、列表还是空状态。
-			favoriteRow.ensure().catch(() => {});
-			const unsubscribers = [
-				favoriteRow.subscribe(() => schedulePass()),
-				typeof ctx.sessions.list?.subscribe === "function" ? ctx.sessions.list.subscribe(() => schedulePass()) : null,
-				typeof ctx.workspaces.list?.subscribe === "function" ? ctx.workspaces.list.subscribe(() => schedulePass()) : null
-			].filter((unsubscribe): unsubscribe is () => void => typeof unsubscribe === "function");
-			schedulePass();
-			return {
-				dispose() {
-					disposed = true;
-					if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-						window.removeEventListener("dsham-favorite-star-toggle", onStarToggle);
+					injectMenuRows(); ensureRowStars(rows); applyVisibility(rows);
+					if (!favoriteRow.getSnapshot().ready && retryTimer === null && retriesLeft > 0) {
+						retriesLeft--; retryTimer = setTimeout(() => { retryTimer = null; void favoriteRow.ensure(); schedulePass(); }, 600);
 					}
-					observer.disconnect();
-					for (const unsubscribe of unsubscribers) unsubscribe();
-					for (const row of Array.from(document.querySelectorAll<HTMLElement>("[" + FAVORITES_HIDDEN_ATTR + "]"))) row.removeAttribute(FAVORITES_HIDDEN_ATTR);
-					for (const button of Array.from(document.querySelectorAll<HTMLElement>("[" + FAVORITES_ONLY_MARKER + "]"))) button.parentElement?.remove();
-					for (const star of Array.from(document.querySelectorAll<HTMLElement>("." + ROW_STAR_SLOT_CLASS))) star.remove();
-					for (const row of Array.from(document.querySelectorAll<HTMLElement>("[data-dsham-favorited]"))) row.removeAttribute("data-dsham-favorited");
-					for (const row of Array.from(document.querySelectorAll<HTMLElement>("[data-dsham-has-status]"))) row.removeAttribute("data-dsham-has-status");
-					if (passTimer !== null) { clearTimeout(passTimer); passTimer = null; }
-					if (passRaf !== null && typeof cancelAnimationFrame === "function") { cancelAnimationFrame(passRaf); passRaf = null; }
-					if (retryTimer !== null) { clearTimeout(retryTimer); retryTimer = null; }
-				},
-				setFavoriteStarEnabled(next: boolean) {
-					starMode = next ? "all" : "none";
-					updateStarStyle();
-					schedulePass();
-				},
-				isFavoriteStarEnabled: () => starMode !== "none",
-				setFavoriteStarMode(next: FavoriteStarMode) {
-					starMode = next;
-					updateStarStyle();
-					schedulePass();
-				},
-				getFavoriteStarMode: () => starMode,
+				} finally { observer.takeRecords?.(); mutating = false; }
 			};
-		}
-		/** 收藏集合在客户端只保留一份：主界面星标、归档面板和批量操作读的是同一份状态。 */
-		interface FavoriteRowState {
-			ready: boolean;
-			ids: ReadonlySet<string>;
-			pending: ReadonlySet<string>;
-		}
-		interface FavoriteRowApi {
-			favoriteSessions(): Promise<{ favoriteSessionIds: string[] }>;
-			setSessionFavorite(input: { sessionId: string; favorite: boolean }): Promise<{ favoriteSessionIds: string[] }>;
-		}
-		interface FavoriteRowStore {
-			bind(api: FavoriteRowApi): void;
-			subscribe(listener: () => void): () => void;
-			getSnapshot(): FavoriteRowState;
-			ensure(): Promise<void>;
-			adopt(favoriteSessionIds: readonly string[]): void;
-			toggle(sessionId: string): Promise<void>;
-		}
-		/**
-		 * 主界面星标与归档面板共用的收藏存储：一次读取、乐观写入、失败回滚。
-		 * 写入永远走归档管理器自己的 favoriteSessions / setSessionFavorite 接口，
-		 * 不新开收藏来源，也不改宿主的 workspaceRegistry。
-		 * @returns 可绑定接口、可订阅的收藏存储。
-		 */
-		function createFavoriteRowStore(): FavoriteRowStore {
-			let api: FavoriteRowApi | undefined;
-			let state: FavoriteRowState = { ready: false, ids: /* @__PURE__ */ new Set<string>(), pending: /* @__PURE__ */ new Set<string>() };
-			let loading: Promise<void> | undefined;
-			/** 读取失败后的退避时间点：remote 挂载前的一次失败不能永久锁死收藏状态。 */
-			let retryAt = 0;
-			const listeners = /* @__PURE__ */ new Set<() => void>();
-			const publish = (next: FavoriteRowState) => {
-				state = next;
-				for (const listener of listeners) {
-					try { listener(); }
-					catch (reason) { console.warn("archive-manager: favorite listener failed", reason); }
-				}
-			};
-			const adopt = (favoriteSessionIds: readonly string[], settledSessionId?: string) => {
-				const nextIds = new Set(favoriteSessionIds);
-				// 如果当前还有正在飞行中的其他 pending 操作，保持其乐观状态叠加在服务端结果上
-				for (const pendingId of state.pending) {
-					if (pendingId === settledSessionId) continue;
-					if (state.ids.has(pendingId)) nextIds.add(pendingId);
-					else nextIds.delete(pendingId);
-				}
-				const nextPending = new Set(state.pending);
-				if (settledSessionId !== undefined) {
-					nextPending.delete(settledSessionId);
-				} else if (state.pending.size === 0) {
-					nextPending.clear();
-				}
-				const sameIds = state.ids.size === nextIds.size && [...nextIds].every((id) => state.ids.has(id));
-				const samePending = state.pending.size === nextPending.size && [...nextPending].every((id) => state.pending.has(id));
-				if (sameIds && samePending && state.ready) return;
-				publish({ ready: true, ids: nextIds, pending: nextPending });
-			};
-			return {
-				bind(next) { api = next; },
-				subscribe(listener) {
-					listeners.add(listener);
-					return () => { listeners.delete(listener); };
-				},
-				getSnapshot: () => state,
-				adopt: (favoriteSessionIds) => adopt(favoriteSessionIds),
-				ensure() {
-					if (api === undefined || state.ready) return Promise.resolve();
-					if (loading !== undefined) return loading;
-					if (Date.now() < retryAt) return Promise.resolve();
-					loading = api.favoriteSessions().then((value) => { adopt(value.favoriteSessionIds); }).catch((reason) => {
-						// 客户端启动时 remote 往往还没挂上：这次失败不能当成「没有收藏」，保持未就绪等待重试。
-						console.warn("archive-manager: load favorites failed, will retry", reason);
-						retryAt = Date.now() + 600;
-					}).finally(() => { loading = undefined; });
-					return loading;
-				},
-				async toggle(sessionId) {
-					if (api === undefined || !state.ready || state.pending.has(sessionId)) return;
-					const wasFavorite = state.ids.has(sessionId);
-					const favorite = !wasFavorite;
-					const optimistic = new Set(state.ids);
-					if (favorite) optimistic.add(sessionId);
-					else optimistic.delete(sessionId);
-					const pending = new Set(state.pending);
-					pending.add(sessionId);
-					publish({ ready: true, ids: optimistic, pending });
-					try {
-						const value = await api.setSessionFavorite({ sessionId, favorite });
-						if (!Array.isArray(value?.favoriteSessionIds)) throw new TypeError("favorite response is missing favoriteSessionIds");
-						adopt(value.favoriteSessionIds, sessionId);
-					} catch (reason) {
-						console.warn("archive-manager: sidebar favorite toggle failed", reason);
-						// 差量反向回滚：只针对当前失败的 sessionId 回滚为 wasFavorite，不冲掉并发的其他成功项
-						const nextIds = new Set(state.ids);
-						if (wasFavorite) nextIds.add(sessionId);
-						else nextIds.delete(sessionId);
-						const settled = new Set(state.pending);
-						settled.delete(sessionId);
-						publish({ ready: true, ids: nextIds, pending: settled });
-					}
-				}
-			};
-		}
-		//#endregion
-		/**
-		* 归档管理设置页：集中处理筛选、多选、恢复、删除和原生会话导航。
-		*/
-		function ArchivedSessionsSection({ archiveSessions, archiveSession, sessionStore, workspaceStore, unarchiveSession, deleteSession, unarchiveSessions, deleteArchivedSessions, archivedSessionMetadata, openConversation, focusSessionWorkspace, viewState, close, t, diagnoseOrphanSubagents, cleanOrphanSubagents, diagnoseSessionCaches, rebuildSessionCaches, refreshCacheLists, searchSessionContent, searchArchivedContent, previewArchivedSession, previewSession, exportSessionMarkdown, favoriteSessions, setSessionFavorite, favoriteSync, organizeBatch, useSessionPendingInteraction, useSessionStatus }: ArchiveProps) {
-			const sessions = (0, react.useSyncExternalStore)(sessionStore.subscribe, sessionStore.getSnapshot);
-			const workspaceState = (0, react.useSyncExternalStore)(workspaceStore.subscribe, workspaceStore.getSnapshot);
-			const [archiveTab, setArchiveTab] = (0, react.useState)(viewState?.archiveTab ?? "archived");
-			const isArchived = archiveTab === "archived";
-			const [archiveTarget, setArchiveTarget] = (0, react.useState)<string[] | null>(null);
-			const [archiveGroup, setArchiveGroup] = (0, react.useState)<ArchivedGroup | null>(null);
-			const [stopArchive, setStopArchive] = (0, react.useState)<{ sessionId: string; title: string; kinds: string } | null>(null);
-			const requestArchive = (ids: string[], group: ArchivedGroup | null = null) => { setError(null); setNotice(null); setIdleRequest(false); setArchiveGroup(group); setArchiveTarget(ids); };
-			const closeArchive = () => { if (!busy) { setArchiveTarget(null); setArchiveGroup(null); setError(null); } };
-			const archiveBusy = (0, react.useRef)(false);
-			const [deleteTarget, setDeleteTarget] = (0, react.useState)<ArchiveDeleteTarget | null>(null);
-			const deleteLock = (0, react.useRef)(false);
-			const [busy, setBusy] = (0, react.useState)(false);
-			const [error, setError] = (0, react.useState)<string | null>(null);
-			const [notice, setNotice] = (0, react.useState)<string | null>(null);
-			const requestDelete = (target: ArchiveDeleteTarget) => { setError(null); setNotice(null); setDeleteTarget(target); };
-			const [query, setQuery] = (0, react.useState)(viewState?.query ?? "");
-			const [project, setProject] = (0, react.useState)(viewState?.project ?? "all");
-			const [sortBy, setSortBy] = (0, react.useState)(viewState?.sortBy ?? "updated");
-			const [createdAtById, setCreatedAtById] = (0, react.useState)<Record<string, number>>({});
-			const [unarchivingSessionIds, setUnarchivingSessionIds] = (0, react.useState)(() => /* @__PURE__ */ new Set<string>());
-			const unarchivingSessionIdsRef = (0, react.useRef)(/* @__PURE__ */ new Set<string>());
-			const [selectedSessionIds, setSelectedSessionIds] = (0, react.useState)<string[]>([]);
-			const [favoriteIds, setFavoriteIds] = (0, react.useState)<string[]>([]);
-			const [favoritesReady, setFavoritesReady] = (0, react.useState)(false);
-			const [favoriteBusy, setFavoriteBusy] = (0, react.useState)(false);
-			const favoriteLock = (0, react.useRef)(false);
-			const [filtersOpen, setFiltersOpen] = react.useState(viewState?.filtersOpen ?? false);
-			const [favoritesOnly, setFavoritesOnly] = (0, react.useState)(viewState?.favoritesOnly ?? false);
-			const [searchScope, setSearchScope] = react.useState(viewState?.searchScope ?? "content");
-            const [dateFrom, setDateFrom] = react.useState(viewState?.dateFrom ?? "");
-            const [dateTo, setDateTo] = react.useState(viewState?.dateTo ?? "");
-            const [collapsedGroups, setCollapsedGroups] = (0, react.useState)(() => new Set(viewState?.collapsedGroups));
-			const [idleDays, setIdleDays] = (0, react.useState)("30");
-			const [idleRequest, setIdleRequest] = (0, react.useState)(false);
-			const [batchProgress, setBatchProgress] = (0, react.useState)<BatchProgress | null>(null);
-			const [batchResult, setBatchResult] = (0, react.useState)<ArchiveBatchResult | null>(null);
-			const [lastArchive, setLastArchive] = (0, react.useState)<string[]>([]);
-			const batchLock = (0, react.useRef)(false);
-			const retryBatch = (0, react.useRef)<ArchiveRetry | null>(null);
-			const uiFacts = useSessionUiFacts(useSessionPendingInteraction ?? useEmptySessionPendingInteraction, useSessionStatus ?? useEmptySessionStatus, typeof useSessionStatus === "function");
-			const pendingRef = (0, react.useRef)(uiFacts.pending);
-			pendingRef.current = uiFacts.pending;
-			const favoriteSet = (0, react.useMemo)(() => new Set(favoriteIds), [favoriteIds]);
-			const loadFavorites = async () => {
-				if (!favoriteSessions) return;
-				try { const result = await favoriteSessions(); setFavoriteIds(result.favoriteSessionIds); setFavoritesReady(true); favoriteSync?.adopt(result.favoriteSessionIds); }
-				catch (reason) { setFavoritesReady(false); setError(errorMessage(reason)); }
-			};
-			(0, react.useEffect)(() => { let active = true; if (favoriteSessions) favoriteSessions().then((value) => { if (active) { setFavoriteIds(value.favoriteSessionIds); setFavoritesReady(true); favoriteSync?.adopt(value.favoriteSessionIds); } }).catch((reason) => { if (active) setError(errorMessage(reason)); }); return () => { active = false; }; }, [favoriteSessions]);
-			// 主界面星标与面板共用一份收藏：行内点星后面板立刻跟上，反之亦然。
-			(0, react.useEffect)(() => {
-				if (!favoriteSync) return;
-				return favoriteSync.subscribe(() => {
-					const snapshot = favoriteSync.getSnapshot();
-					if (!snapshot.ready) return;
-					setFavoriteIds([...snapshot.ids]);
-					setFavoritesReady(true);
-				});
-			}, [favoriteSync]);
-			const toggleFavorite = async (sessionId: string) => {
-				if (favoriteLock.current || busy || !favoritesReady) return;
-				favoriteLock.current = true; setFavoriteBusy(true); setError(null);
-				try { const value = await setSessionFavorite({ sessionId, favorite: !favoriteSet.has(sessionId) }); setFavoriteIds(value.favoriteSessionIds); favoriteSync?.adopt(value.favoriteSessionIds); }
-				catch (reason) { setError(errorMessage(reason)); }
-				finally { favoriteLock.current = false; setFavoriteBusy(false); }
-			};
-			const executeBatch = async (kind: OrganizeKind, ids: string[], { idle = false, retry = false } = {}) => {
-				if (batchLock.current || favoriteLock.current || unarchivingSessionIdsRef.current.size > 0 || !organizeBatch) return;
-				batchLock.current = true; setBusy(true); setError(null); setNotice(null); setBatchResult(null);
-				if (kind === "archive" && !retry) setLastArchive([]);
-				try {
-					const result = await organizeBatch(kind, ids, { idleDays: idle ? Number(idleDays) : undefined, getPending: () => pendingRef.current, onProgress: (progress) => {
-						setBatchProgress(progress);
-						// 列表刷新可能很慢。条目已经处理完就关掉确认框，不要把窗口留在 15/15。
-						if (kind === "archive" && progress.total > 0 && progress.done >= progress.total) {
-							setArchiveTarget(null);
-							setArchiveGroup(null);
-							setIdleRequest(false);
-						}
-					} });
-					setBatchResult({ ...result, kind, tab: archiveTab });
-					retryBatch.current = result.remaining.length ? { kind, ids: result.remaining, idle } : null;
-					if (kind === "archive") setLastArchive((previous) => [...new Set([...previous, ...result.succeeded])]);
-					if (kind === "undo" || kind === "restore" || kind === "delete") setLastArchive((previous) => previous.filter((id) => !result.succeeded.includes(id) && !result.skipped.includes(id)));
-					setSelectedSessionIds((previous) => previous.filter((id) => !result.succeeded.includes(id) && !result.skipped.includes(id)));
-					if (kind === "delete") setFavoriteIds((previous) => previous.filter((id) => !result.succeeded.includes(id)));
-					return result;
-				} catch (reason) { setError(errorMessage(reason)); }
-				finally { batchLock.current = false; setBusy(false); setBatchProgress(null); }
-			};
-			const [orphanInfo, setOrphanInfo] = (0, react.useState)<{ count: number; items: { sessionId: string; parentSessionId: string; createdAt: number; sizeBytes: number }[]; totalSizeBytes: number } | null>(null);
-			const [cacheRepair, setCacheRepair] = (0, react.useState)<CacheRepairState>({ diagnosis: { count: 0, items: [] }, busy: false, progress: null, result: null, error: null, refreshError: null });
-			const cacheController = (0, react.useRef)<ReturnType<typeof createCacheRebuildController> | null>(null);
-			(0, react.useEffect)(() => {
-				if (!diagnoseSessionCaches || !rebuildSessionCaches || !refreshCacheLists) return;
-				const controller = createCacheRebuildController({ diagnose: diagnoseSessionCaches, rebuild: rebuildSessionCaches, refresh: refreshCacheLists });
-				cacheController.current = controller;
-				const off = controller.subscribe(() => {
-					setCacheRepair(controller.snapshot());
-				});
-				void controller.load();
-				return () => { off(); controller.dispose(); cacheController.current = null; };
-			}, [diagnoseSessionCaches, rebuildSessionCaches, refreshCacheLists]);
-			(0, react.useEffect)(() => {
-				if (!cacheController.current?.snapshot().busy) void cacheController.current?.load();
-			}, [workspaceState.archivedSessionIds]);
-			const runCacheRebuild = async (retry = false) => {
-				if (busy || batchLock.current || !cacheController.current || cacheController.current.snapshot().busy) return;
-				batchLock.current = true; setBusy(true);
-				try { await cacheController.current.run(retry); }
-				finally { batchLock.current = false; if (navigationActive.current) setBusy(false); }
-			};
-			const [orphanCleaning, setOrphanCleaning] = (0, react.useState)(false);
-			const loadOrphans = () => {
-				if (typeof diagnoseOrphanSubagents === "function") {
-					diagnoseOrphanSubagents().then(setOrphanInfo).catch((err) => {
-						console.warn("archive-manager: diagnose orphan subagents failed", err);
-					});
-				}
-			};
-			(0, react.useEffect)(() => {
-				loadOrphans();
-			}, [workspaceState.archivedSessionIds]);
+			if (typeof requestAnimationFrame === "function") passRaf = requestAnimationFrame(run); else passTimer = setTimeout(run, 16);
+		};
 
-			const cleanOrphans = async () => {
-				if (orphanCleaning || typeof cleanOrphanSubagents !== "function") return;
-				setOrphanCleaning(true); setError(null); setNotice(null);
-				try {
-					const res = await cleanOrphanSubagents({});
-					if (res.cleanedSessionIds.length > 0 || res.skippedSessionIds.length > 0) {
-						loadOrphans();
-					}
-					if (res.failures.length > 0) {
-						setNotice(null);
-						setError(formatBatchFailures(res.failures, t));
-					} else if (res.cleanedSessionIds.length > 0) {
-						setError(null);
-						setNotice(t("organizer.orphanCleanSuccess", { n: res.cleanedSessionIds.length }));
-					}
-				} catch (error) {
-					setError(errorMessage(error));
-				} finally {
-					setOrphanCleaning(false);
-				}
-			};
-			const navigationActive = (0, react.useRef)(true);
-			const navigationPending = (0, react.useRef)(false);
-			(0, react.useEffect)(() => { navigationActive.current = true; return () => { navigationActive.current = false; }; }, []);
-			const viewConversation = async (session: { id: string }, restore = false) => {
-				if (busy || navigationPending.current) return;
-				navigationPending.current = true; setBusy(true); setError(null);
-				let restored = false;
-				try {
-					// close 由 settings.section 的壳通过 renderSlot 传入，不属于 inject；主面板切换不会关闭设置遮罩。
-					await openArchivedConversation({
-						prepare: restore ? async (id) => { await focusSessionWorkspace?.(id); } : undefined,
-						restore: async (id) => {
-							await unarchiveSession(id);
-							restored = true;
-						},
-						open: async (id) => {
-							await openConversation(id);
-							if (navigationActive.current) close?.();
-						}
-					}, session.id, restore, () => navigationActive.current);
-				} catch (reason) {
-					if (!navigationActive.current) return;
-					// 恢复已成功但没打开时，会话已离开「已归档」；切到未归档并定位到原工作区，避免看起来像丢失。
-					if (restored) {
-						setArchiveTab("unarchived");
-						const group = groups.find((item) => item.sessions.some((row) => row.id === session.id));
-						if (group !== undefined) setProject(group.key);
-					}
-					setError(formatArchiveNavigationError(reason, t));
-				}
-				finally { navigationPending.current = false; if (navigationActive.current) setBusy(false); }
-			};
-			(0, react.useEffect)(() => {
-				if (viewState) Object.assign(viewState, { query, project, sortBy, archiveTab, searchScope, favoritesOnly, dateFrom, dateTo, filtersOpen, collapsedGroups });
-			}, [viewState, query, project, sortBy, archiveTab, searchScope, favoritesOnly, dateFrom, dateTo, filtersOpen, collapsedGroups]);
-			const eligibleIds = (0, react.useMemo)(() => isArchived ? workspaceState.archivedSessionIds : unarchivedSessionIds(sessions.byId, workspaceState.archivedSessionIds), [isArchived, sessions.byId, workspaceState.archivedSessionIds]);
-			const groups = (0, react.useMemo)(() => deriveArchivedGroups(sessions.byId, workspaceState.items, eligibleIds, t("group.ungrouped")), [sessions.byId, workspaceState, eligibleIds, t]);
-			const switchTab = (tab: string) => {
-				if (busy || unarchivingSessionIdsRef.current.size > 0) return;
-				preview.close();
-				setArchiveTab(tab); setSelectedSessionIds([]); setArchiveTarget(null); setArchiveGroup(null); setError(null); setNotice(null); setProject("all"); setQuery("");
-				if (tab !== "archived" && sortBy === "archived") setSortBy("updated");
-			};
-			const performArchive = async (ids: string[] | null, idle = false) => {
-				if (archiveBusy.current || busy || !ids?.length) return;
-				if (organizeBatch) {
-					archiveBusy.current = true;
-					try {
-						const result = await executeBatch("archive", ids, { idle });
-						const active = result?.failures.map((failure) => activeArchiveFromMessage(failure.sessionId, failure.message)).find((item) => item !== undefined);
-						if (active !== undefined && typeof archiveSession === "function") {
-							const session = sessions.byId[active.sessionId];
-							setStopArchive({ sessionId: active.sessionId, title: session === undefined ? active.sessionId : displayTitle(session, t), kinds: active.kinds.join(", ") });
-							setArchiveTarget(null); setArchiveGroup(null); setError(null);
-							return;
-						}
-						if (result) { setArchiveTarget(null); setArchiveGroup(null); setIdleRequest(false); }
-					} finally { archiveBusy.current = false; }
-					return;
-				}
-				archiveBusy.current = true; setBusy(true); setError(null); setNotice(null);
-				try {
-					const result = await archiveSessions(ids);
-					setArchiveTarget(null); setArchiveGroup(null);
-					if (result.archivedSessionIdsAdded.length > 0) setNotice(t("archives.archiveSuccess", { n: result.archivedSessionIdsAdded.length }));
-					if (result.failures && result.failures.length > 0) setError(formatBatchFailures(result.failures, t));
-					else {
-						setSelectedSessionIds([]);
-						setArchiveTab("archived");
-						setProject("all");
-						setQuery("");
-					}
-				} catch (reason) {
-					const active = activeSessionRefusal(reason);
-					if (active !== undefined && typeof archiveSession === "function") {
-						const session = sessions.byId[active.sessionId];
-						setStopArchive({ sessionId: active.sessionId, title: session === undefined ? active.sessionId : displayTitle(session, t), kinds: active.kinds.join(", ") });
-						setArchiveTarget(null); setArchiveGroup(null); setError(null);
-					} else {
-						const kinds = activeSessionActivity(reason);
-						setError(kinds === undefined ? t("archives.archiveBatchFailed", { detail: reason instanceof Error ? reason.message : String(reason) }) : t("archives.archiveActive", { kinds: kinds.join(", ") }));
-					}
-				}
-				finally { archiveBusy.current = false; setBusy(false); }
-			};
-			const confirmArchive = () => performArchive(archiveTarget, idleRequest);
-			const copyId = async (session: ClientSession) => {
-				setError(null); setNotice(null);
-				try {
-					await copySessionText(session.id);
-					if (navigationActive.current) setNotice(t("details.copied"));
-				} catch (reason) { if (navigationActive.current) setError(typeof errorCode(reason) === "string" && String(errorCode(reason)).startsWith("copy.") ? t(String(errorCode(reason))) : errorMessage(reason)); }
-			};
-			const [exportBusy, setExportBusy] = (0, react.useState)(false);
-			const copyMarkdownForSession = typeof exportSessionMarkdown === "function" ? async (sessionId: string) => {
-				if (exportBusy) return;
-				setExportBusy(true); setError(null); setNotice(null);
-				try {
-					const exported = await exportSessionMarkdown({ sessionId });
-					await copySessionText(exported.markdown);
-					if (navigationActive.current) setNotice(t("details.copied"));
-				} catch (reason) {
-					if (navigationActive.current) {
-						const code = errorCode(reason);
-						setError(typeof code === "string" && code.startsWith("copy.") ? t(code) : errorMessage(reason));
-					}
-				} finally {
-					if (navigationActive.current) setExportBusy(false);
-				}
-			} : undefined;
-			const downloadMarkdownForSession = typeof exportSessionMarkdown === "function" ? async (sessionId: string) => {
-				if (exportBusy) return;
-				setExportBusy(true); setError(null); setNotice(null);
-				try {
-					const exported = await exportSessionMarkdown({ sessionId });
-					if (typeof document !== "undefined" && typeof Blob !== "undefined" && typeof URL?.createObjectURL === "function") {
-						const blob = new Blob([exported.markdown], { type: "text/markdown;charset=utf-8" });
-						const url = URL.createObjectURL(blob);
-						try {
-							const link = document.createElement("a");
-							link.href = url;
-							link.download = exported.filename;
-							link.rel = "noopener";
-							link.style.display = "none";
-							(document.body ?? document.documentElement)?.appendChild?.(link);
-							link.click();
-							link.remove?.();
-						} finally {
-							setTimeout(() => URL.revokeObjectURL(url), 1000);
-						}
-						if (navigationActive.current) setNotice(t("discovery.exportedMarkdown", { name: exported.filename }));
-					} else {
-						await copySessionText(exported.markdown);
-						if (navigationActive.current) setNotice(t("details.copied"));
-					}
-				} catch (reason) {
-					if (navigationActive.current) setError(errorMessage(reason));
-				} finally {
-					if (navigationActive.current) setExportBusy(false);
-				}
-			} : undefined;
-			const sortedGroups = (0, react.useMemo)(() => sortArchivedGroups(groups, sortBy, createdAtById, t, isArchived ? workspaceState.archivedSessionIds : undefined), [groups, sortBy, createdAtById, t, isArchived, workspaceState.archivedSessionIds]);
-			(0, react.useEffect)(() => {
-				// 归档名单在批量删除中会逐条变化。忙碌时不重读，结束后再补一次。
-				if (busy) return;
-				let cancelled = false;
-				archivedSessionMetadata().then((result) => {
-					if (!cancelled) setCreatedAtById(Object.fromEntries(result.items.map((item) => [item.sessionId, item.createdAt])));
-				}).catch(() => {
-					if (!cancelled) setCreatedAtById({});
-				});
-				return () => {
-					cancelled = true;
-				};
-			}, [archivedSessionMetadata, workspaceState.archivedSessionIds, busy]);
-			(0, react.useEffect)(() => {
-				if (project !== "all" && !groups.some((group) => group.key === project)) setProject("all");
-			}, [groups, project]);
-			const invalidDate = !validUpdatedRange(dateFrom, dateTo);
-            const candidateGroups = react.useMemo(() => sortedGroups
-                .filter(group => project === "all" || project === group.key)
-                .map(group => ({
-                    ...group,
-                    sessions: group.sessions.filter(session => (!favoritesOnly || favoriteSet.has(session.id))
-                        && matchesUpdatedRange(session.updatedAt, dateFrom, dateTo))
-                }))
-                .filter(group => group.sessions.length), [sortedGroups, project, favoritesOnly, favoriteSet, dateFrom, dateTo]);
-            const contentEnabled = searchScope === "content" && !invalidDate;
-            const searchIds = react.useMemo(() => candidateGroups.flatMap(group => group.sessions.map(session => session.id)), [candidateGroups]);
-            const contentSearch = useArchiveSearch(searchIds, query, contentEnabled, searchSessionContent ?? searchArchivedContent, sessions.byId);
-            const contentMatches = react.useMemo(() => new Map(contentSearch.items.map(item => [item.sessionId, item])), [contentSearch.items]);
-            const activePreviewHandler = isArchived ? previewArchivedSession : previewSession;
-            const preview = useArchivePreview(activePreviewHandler, isArchived ? workspaceState.archivedSessionIds : eligibleIds);
-			const canPreview = isArchived && typeof previewArchivedSession === "function";
-			const canMenuPreview = typeof activePreviewHandler === "function";
-			const rowAction = t(canPreview ? "discovery.preview" : "archives.openSession");
-			const archiveAction = t(isArchived ? "archives.restore" : "archives.archiveSelected");
-			const openRow = (session: ClientSession) => canPreview ? preview.open(session, query) : viewConversation(session);
-            const normalizedQuery = query.trim().toLocaleLowerCase();
-            const filteredGroups = react.useMemo(() => !normalizedQuery ? candidateGroups : candidateGroups.map(group => ({
-				...group, sessions: group.sessions.filter(session => matchesQueryTokens(displayTitle(session, t), query) || contentMatches.has(session.id))
-			})).filter(group => group.sessions.length), [candidateGroups, normalizedQuery, query, contentMatches, t]);
-            const idleOptions = { days: Number(idleDays), now: Date.now(), favorites: favoriteSet, pending: uiFacts.pending };
-            const idleCandidates = !isArchived && favoritesReady && organizeBatch
-                ? filteredGroups.flatMap(group => group.sessions.filter(session => idleArchiveCandidate(session, idleOptions)).map(session => session.id))
-                : [];
-			const visibleSessionIds = (0, react.useMemo)(() => archivedSessionIdsInGroups(filteredGroups), [filteredGroups]);
-			const totalTabCount = (0, react.useMemo)(() => groups.reduce((sum, group) => sum + group.sessions.length, 0), [groups]);
-			const selectedSessionIdSet = (0, react.useMemo)(() => new Set(selectedSessionIds), [selectedSessionIds]);
-			const undoableArchiveCount = (0, react.useMemo)(() => {
-				const archived = new Set(workspaceState.archivedSessionIds);
-				return lastArchive.reduce((count, id) => count + (archived.has(id) ? 1 : 0), 0);
-			}, [lastArchive, workspaceState.archivedSessionIds]);
-			const selectedVisibleCount = visibleSessionIds.filter((sessionId) => selectedSessionIdSet.has(sessionId)).length;
-			const allVisibleSelected = visibleSessionIds.length > 0 && selectedVisibleCount === visibleSessionIds.length;
-			const lastSelectionAnchorRef = (0, react.useRef)<string | null>(null);
-			const shiftSelectRef = (0, react.useRef)(false);
-			(0, react.useEffect)(() => {
-				setSelectedSessionIds((current) => pruneArchivedSelection(current, eligibleIds));
-				lastSelectionAnchorRef.current = null;
-			}, [eligibleIds]);
-			const toggleSessionSelection = (sessionId: string, checked: boolean) => {
-				const useRange = shiftSelectRef.current;
-				shiftSelectRef.current = false;
-				setSelectedSessionIds((current) => toggleRangeSelection(current, visibleSessionIds, lastSelectionAnchorRef.current, sessionId, checked, useRange));
-				lastSelectionAnchorRef.current = sessionId;
-			};
-			const toggleVisibleSelection = (checked: boolean) => {
-				setSelectedSessionIds((current) => toggleArchivedSelection(current, visibleSessionIds, checked));
-			};
-			const previewIndex = preview.target ? visibleSessionIds.indexOf(preview.target.session.id) : -1;
-			const stepPreviewSession = (delta: number) => {
-				if (previewIndex < 0) return;
-				const nextId = visibleSessionIds[previewIndex + delta];
-				const nextSession = nextId ? sessions.byId[nextId] : undefined;
-				if (nextSession) preview.open(nextSession, query);
-			};
-			(0, react.useEffect)(() => {
-				if (!preview.target || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
-				const onPreviewNavKey = (event: KeyboardEvent) => {
-					if (!event.altKey || event.ctrlKey || event.metaKey) return;
-					if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
-						event.preventDefault();
-						stepPreviewSession(-1);
-					} else if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-						event.preventDefault();
-						stepPreviewSession(1);
-					}
-				};
-				window.addEventListener("keydown", onPreviewNavKey);
-				return () => window.removeEventListener("keydown", onPreviewNavKey);
-			}, [preview.target, previewIndex, visibleSessionIds, query]);
-			const onUnarchive = (sessionId: string) => {
-				if (busy || unarchivingSessionIdsRef.current.has(sessionId)) return;
-				unarchivingSessionIdsRef.current.add(sessionId);
-				setUnarchivingSessionIds(new Set(unarchivingSessionIdsRef.current));
-				setError(null);
-				setNotice(null);
-				unarchiveSession(sessionId).catch((reason) => {
-					setError(formatUnarchiveError(reason, t));
-				}).finally(() => {
-					unarchivingSessionIdsRef.current.delete(sessionId);
-					setUnarchivingSessionIds(new Set(unarchivingSessionIdsRef.current));
-				});
-			};
-			const onBatchUnarchive = async (target: BatchTarget) => {
-				if (busy) return;
-				if (organizeBatch) {
-					const ids = deriveArchivedBatchIds(workspaceState.archivedSessionIds, workspaceState.items, target);
-					const result = await executeBatch("restore", ids);
-					return result && { unarchivedSessionIds: result.succeeded };
-				}
-				setBusy(true);
-				setError(null);
-				setNotice(null);
-				try {
-					const result = await unarchiveSessions(target);
-					if (result.unarchivedSessionIds.length > 0) setNotice(t("archives.restoreSuccess", { n: result.unarchivedSessionIds.length }));
-					if (result.failures && result.failures.length > 0) setError(formatBatchFailures(result.failures, t, formatUnarchiveError));
-					return result;
-				} catch (reason) {
-					setError(t("archives.restoreBatchFailed", { detail: reason instanceof Error ? reason.message : String(reason) }));
-				} finally {
-					setBusy(false);
-				}
-			};
-			const onSelectedUnarchive = async () => {
-				if (selectedSessionIds.length === 0) return;
-				const result = await onBatchUnarchive({ scope: "sessions", sessionIds: selectedSessionIds });
-				if (result !== void 0) {
-					const restored = new Set(result.unarchivedSessionIds);
-					setSelectedSessionIds((current) => current.filter((sessionId) => !restored.has(sessionId)));
-				}
-			};
-			const closeDelete = () => {
-				if (!busy) setDeleteTarget(null);
-			};
-			(0, react.useEffect)(() => {
-				if (deleteTarget === null) return;
-				const onKeyDown = (event: KeyboardEvent) => {
-					if (event.key !== "Escape") return;
-					event.preventDefault();
-					event.stopPropagation();
-					if ("stopImmediatePropagation" in event && typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
-					if (!busy) setDeleteTarget(null);
-				};
-				window.addEventListener("keydown", onKeyDown, true);
-				return () => window.removeEventListener("keydown", onKeyDown, true);
-			}, [deleteTarget, busy]);
-			const confirmDelete = async () => {
-				if (busy || deleteLock.current || deleteTarget === null) return;
-				// 批量删除恒定走宿主的一次作用域调用。organizeBatch 恒为真，旧守卫因此永远走逐条 deleteSession。
-				if (deleteTarget.kind !== "batch") {
-					deleteLock.current = true;
-					setBusy(true);
-					setError(null);
-					setNotice(null);
-					try {
-						await deleteSession(deleteTarget.session.id);
-						setDeleteTarget(null);
-					} catch (reason) {
-						setError(formatDeleteError(reason, t));
-					} finally {
-						deleteLock.current = false;
-						setBusy(false);
-					}
-					return;
-				}
-				if (batchLock.current || favoriteLock.current || unarchivingSessionIdsRef.current.size > 0) return;
-				const { target } = deleteTarget;
-				if (target.scope === "sessions" && deriveArchivedBatchIds(workspaceState.archivedSessionIds, workspaceState.items, target).length === 0) {
-					setDeleteTarget(null);
-					return;
-				}
-				batchLock.current = true;
-				setBusy(true);
-				setError(null);
-				setNotice(null);
-				setBatchResult(null);
-				setBatchProgress(null);
-				try {
-					const result = await deleteArchivedSessions(target);
-					const feedback = archivedDeleteFeedback(result, t);
-					if (feedback.kind === "error") setError(feedback.message);
-					else setNotice(feedback.message);
-					const completed = new Set([...result.deletedSessionIds, ...result.skippedSessionIds]);
-					setLastArchive((previous) => previous.filter((id) => !completed.has(id)));
-					setSelectedSessionIds((current) => current.filter((sessionId) => !completed.has(sessionId)));
-					setFavoriteIds((previous) => previous.filter((id) => !completed.has(id)));
-					const remaining = result.failures.map((failure) => failure.sessionId);
-					retryBatch.current = remaining.length > 0 ? { kind: "delete", ids: remaining, idle: false } : null;
-					setBatchResult({
-						requested: result.requestedSessionIds,
-						succeeded: result.deletedSessionIds,
-						skipped: result.skippedSessionIds,
-						failures: result.failures,
-						remaining,
-						refreshError: "refreshError" in result && typeof result.refreshError === "string" ? result.refreshError : null,
-						kind: "delete",
-						tab: archiveTab,
-					});
-					setDeleteTarget(null);
-				} catch (reason) {
-					setError(formatDeleteError(reason, t));
-				} finally {
-					batchLock.current = false;
-					setBusy(false);
-				}
-			};
-			const renderOrganizer = (placement: "feedback" | "tools") => organizeBatch && (0, react_jsx_runtime.jsx)(OrganizerPanel, {
-					placement,
-					t, archived: isArchived, busy: busy || favoriteBusy || unarchivingSessionIds.size > 0, ready: favoritesReady,
-					days: idleDays, onDays: setIdleDays, count: idleCandidates.length,
-					onPreview: () => { requestArchive(idleCandidates); setIdleRequest(true); },
-					progress: batchProgress, result: batchResult?.tab === archiveTab ? batchResult : null,
-					onRetry: () => { const retry = retryBatch.current; if (retry) { if (retry.kind === "delete") requestDelete({ kind: "batch", target: { scope: "sessions", sessionIds: retry.ids }, count: retry.ids.length }); else executeBatch(retry.kind, retry.ids, { idle: retry.idle, retry: true }); } },
-					undoCount: undoableArchiveCount,
-					onUndo: () => executeBatch("undo", lastArchive, { retry: true }), onReload: loadFavorites,
-					orphanCount: orphanInfo?.count ?? 0,
-					cacheCount: cacheRepair.diagnosis.count, cacheRepair,
-					onRebuildCaches: () => runCacheRebuild(), onRetryCaches: () => runCacheRebuild(true),
-					onReloadCaches: async () => {
-						try {
-							await refreshCacheLists?.();
-							await cacheController.current?.load();
-							if ((cacheController.current?.snapshot().diagnosis.count ?? 0) === 0) cacheController.current?.dismiss();
-						} catch (reason) { if (navigationActive.current) setError(errorMessage(reason)); }
-					},
-					onDismissCaches: () => cacheController.current?.dismiss(),
-					orphanSizeBytes: orphanInfo?.totalSizeBytes ?? 0,
-					orphanCleaning,
-					onCleanOrphans: cleanOrphans
-				});
-			const batchScope = deleteTarget?.kind === "batch" ? deleteTarget.target.scope : null;
-			const deleteDialogTitle = batchScope === "ungrouped" ? t("archives.deleteUngroupedTitle") : batchScope === "workspace" ? t("archives.deleteProjectTitle", { name: deleteTarget?.kind === "batch" ? deleteTarget.title : "" }) : batchScope === "sessions" ? t("archives.deleteSelectedTitle") : t("deleteSession.title");
-			const deleteDialogDescription = deleteTarget === null ? void 0 : batchScope === "ungrouped" ? t("archives.deleteUngroupedDesc", { n: deleteTarget.kind === "batch" ? deleteTarget.count : 0 }) : batchScope === "workspace" ? t("archives.deleteProjectDesc", { name: deleteTarget?.kind === "batch" ? deleteTarget.title : "", n: deleteTarget.kind === "batch" ? deleteTarget.count : 0 }) : batchScope === "sessions" ? t("archives.deleteSelectedDesc", { n: deleteTarget.kind === "batch" ? deleteTarget.count : 0 }) : t("deleteSession.desc", { name: displayTitle(deleteTarget.kind === "session" ? deleteTarget.session : {}, t) });
-			const deleteConfirmLabel = batchScope === "ungrouped" ? t("archives.deleteUngroupedConfirm") : batchScope === "workspace" ? t("archives.deleteProjectConfirm") : batchScope === "sessions" ? t("archives.deleteSelectedConfirm") : t("deleteSession.title");
-			const h = react.createElement;
-			const dateActive = Boolean(dateFrom || dateTo);
-			const activeFilterCount = [favoritesOnly, project !== "all", dateActive, searchScope !== "content", sortBy !== "updated"].filter(Boolean).length;
-			const resetFilters = () => {
-				setFavoritesOnly(false);
-				setProject("all");
-				setDateFrom("");
-				setDateTo("");
-				setSearchScope("content");
-				setSortBy("updated");
-			};
-			const allFilteredCollapsed = filteredGroups.length > 0 && filteredGroups.every(group => collapsedGroups.has(group.key));
-			const toggleAllGroups = () => {
-				setCollapsedGroups(previous => {
-					const next = new Set(previous);
-					if (allFilteredCollapsed) {
-						for (const group of filteredGroups) next.delete(group.key);
-					} else {
-						for (const group of filteredGroups) next.add(group.key);
-					}
-					return next;
-				});
-			};
-			const sortOptions = [...(isArchived ? [{ value: "archived", label: t("archives.sortArchived") }] : []),
-				{ value: "updated", label: t("archives.sortUpdated") }, { value: "created", label: t("archives.sortCreated") },
-				{ value: "alphabetical", label: t("archives.sortAlphabetical") }];
-			const activeChips: { key: string; label: string; onRemove(): void }[] = [];
-			if (favoritesOnly) activeChips.push({ key: "favorites", label: `★ ${t("organizer.favoritesOnly")}`, onRemove: () => setFavoritesOnly(false) });
-			if (project !== "all") {
-				const selectedGroupTitle = sortedGroups.find(group => group.key === project)?.title ?? project;
-				activeChips.push({ key: "project", label: selectedGroupTitle, onRemove: () => setProject("all") });
-			}
-			if (dateActive) {
-				const rangeLabel = dateFrom && dateTo ? `${dateFrom} – ${dateTo}` : dateFrom ? `${dateFrom} –` : `– ${dateTo}`;
-				activeChips.push({ key: "date", label: rangeLabel, onRemove: () => { setDateFrom(""); setDateTo(""); } });
-			}
-			if (searchScope !== "content") {
-				activeChips.push({ key: "scope", label: t("discovery.titleOnly"), onRemove: () => setSearchScope("content") });
-			}
-			if (sortBy !== "updated") {
-				const currentSortLabel = sortOptions.find(opt => opt.value === sortBy)?.label ?? sortBy;
-				activeChips.push({ key: "sort", label: currentSortLabel, onRemove: () => setSortBy("updated") });
-			}
-			const filterField = (label: string, control: ReactNode) =>
-				h("div", { className: "dsham_filterField" }, h("span", { className: "dsham_fieldLabel", "aria-hidden": true }, label), control);
-			const searchToolbar = h("div", { className: "dsham_settingsToolbar" },
-				h("div", { className: "dsham_settingsSearch" },
-					h("div", { className: "dsham_searchFieldWrap" },
-						h(_deepseek_ai_dsh_client_ui_primitives.Input, {
-							id: "dsham-search-input", className: "dsham_searchField", type: "search",
-							icon: h(_deepseek_ai_dsh_client_ui_primitives.IconSearchOutlineMedium, { size: 16 }),
-							autoComplete: "off", spellCheck: false, maxLength: 200, value: query,
-							onChange: (event: { target: { value: string } }) => setQuery(event.target.value),
-							placeholder: t(contentEnabled ? "discovery.searchPlaceholder" : isArchived ? "archives.searchPlaceholder" : "archives.searchUnarchived"),
-							"aria-label": t(contentEnabled ? "discovery.searchPlaceholder" : isArchived ? "archives.searchPlaceholder" : "archives.searchUnarchived")
-						}),
-						!query && h("kbd", { className: "dsham_searchKbd", "aria-hidden": true }, "/")),
-					h("div", { className: "dsham_toolbarQuickActions" },
-						h(_deepseek_ai_dsh_client_ui_primitives.Button, {
-							id: "dsham-quick-favorites",
-							variant: "outline",
-							size: "sm",
-							className: "dsham_quickPill" + (favoritesOnly ? " is-active" : ""),
-							"aria-pressed": favoritesOnly,
-							"aria-label": t("organizer.favoritesOnly"),
-							title: t("organizer.favoritesOnly"),
-							disabled: busy || favoriteBusy || !favoritesReady,
-							onClick: () => setFavoritesOnly(value => !value)
-						}, h("svg", { viewBox: "0 0 16 16", width: 14, height: 14, fill: favoritesOnly ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinejoin: "round", "aria-hidden": true, children: h("path", { d: STAR_PATH }) })),
-						filteredGroups.length > 1 && h(_deepseek_ai_dsh_client_ui_primitives.Button, {
-							id: "dsham-toggle-all-groups",
-							variant: "outline",
-							size: "sm",
-							className: "dsham_quickPill",
-							"aria-label": t(allFilteredCollapsed ? "archives.expandAll" : "archives.collapseAll"),
-							title: t(allFilteredCollapsed ? "archives.expandAll" : "archives.collapseAll"),
-							disabled: busy,
-							onClick: toggleAllGroups
-						}, h(allFilteredCollapsed ? _deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutlineMedium : _deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineMedium, { size: 14 })),
-						h(_deepseek_ai_dsh_client_ui_primitives.Button, {
-							variant: "outline", size: "sm", className: "dsham_filterToggle", "aria-expanded": filtersOpen,
-							onClick: () => setFiltersOpen(value => !value)
-						}, t("archives.filters"), activeFilterCount > 0 && h("span", { className: "dsham_filterCount" }, activeFilterCount),
-						h(filtersOpen ? _deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineMedium : _deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutlineMedium, { size: 12 })))),
-				activeChips.length > 0 && !filtersOpen && h("div", { className: "dsham_activeChips", role: "group", "aria-label": t("archives.filters") },
-					...activeChips.map(chip => h("button", {
-						key: chip.key,
-						type: "button",
-						className: "dsham_activeChip",
-						disabled: busy,
-						onClick: chip.onRemove,
-						title: t("discovery.clear")
-					}, h("span", null, chip.label), h("span", { className: "dsham_activeChipClose", "aria-hidden": true }, "×"))),
-					activeChips.length > 1 && h("button", {
-						key: "reset-all",
-						type: "button",
-						className: "dsham_activeChipReset",
-						disabled: busy,
-						onClick: resetFilters
-					}, t("discovery.clear"))),
-				h("div", { className: "dsham_filterPanel", hidden: !filtersOpen, role: "group", "aria-label": t("archives.filters") },
-					filtersOpen && h(react.Fragment, null,
-						filterField(t("archives.projectFilter"), h(ArchiveFilterSelect, {
-							id: "dsham-project-filter", "aria-label": t("archives.projectFilter"), value: project,
-							options: [{ value: "all", label: t("archives.allProjects") }, ...sortedGroups.map(group => ({ value: group.key, label: group.title }))],
-							onChange: setProject
-						})),
-						filterField(t("discovery.date"), h(DiscoveryFilters, {
-							t, from: dateFrom, to: dateTo, onFrom: setDateFrom, onTo: setDateTo, invalid: invalidDate,
-							onClear: () => { setDateFrom(""); setDateTo(""); }
-						})),
-						filterField(t("discovery.scope"), h(ArchiveFilterSelect, {
-							id: "dsham-search-scope", "aria-label": t("discovery.scope"), value: searchScope,
-							options: [{ value: "content", label: t("discovery.titleAndContent") }, { value: "title", label: t("discovery.titleOnly") }],
-							onChange: setSearchScope
-						})),
-						filterField(t("archives.sortLabel"), h(ArchiveFilterSelect, {
-							id: "dsham-sort-filter", "aria-label": t("archives.sortLabel"), value: sortBy, disabled: busy,
-							options: sortOptions,
-							onChange: setSortBy
-						})),
-						h("div", { className: "dsham_filterActions" },
-							h("label", { className: "dsham_favoriteFilter" }, h("input", {
-								id: "dsham-favorite-filter", className: "dsham_checkbox", type: "checkbox",
-								checked: favoritesOnly, disabled: busy || favoriteBusy || !favoritesReady,
-								onChange: (event: { target: { checked: boolean } }) => setFavoritesOnly(event.target.checked)
-							}), t("organizer.favoritesOnly")),
-							activeFilterCount > 0 && h(_deepseek_ai_dsh_client_ui_primitives.Button, {
-								id: "dsham-reset-filters", variant: "ghost", size: "sm", onClick: resetFilters, disabled: busy
-							}, t("discovery.clear"))))));
-			const renderRow = (session: ClientSession) => {
-				const rowMatch = contentMatches.get(session.id);
-				const hitCount = rowMatch?.hitCount ?? 0;
-				const rowTitle = displayTitle(session, t);
-				return (0, react_jsx_runtime.jsxs)("div", {
-                  className: "dsham_settingsRow",
-                  "data-archive-session": session.id,
-                  "data-selected": selectedSessionIdSet.has(session.id),
-                  children: [
-                    (0, react_jsx_runtime.jsx)("label", {
-                      className: "dsham_rowCheck",
-                      onMouseDown: (event: { shiftKey?: boolean }) => { shiftSelectRef.current = Boolean(event?.shiftKey); },
-                      children: (0, react_jsx_runtime.jsx)(ArchiveSelectionCheckbox, { checked: selectedSessionIdSet.has(session.id), disabled: busy, label: t("archives.selectSession", { name: rowTitle }), onChange: (event) => toggleSessionSelection(session.id, event.target.checked) })
-                    }),
-                    (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsContent", children: [
-                      (0, react_jsx_runtime.jsx)("button", { type: "button", className: "dsham_settingsTitleLink", title: rowTitle, "aria-label": rowAction + t("common.separator") + rowTitle, disabled: busy || unarchivingSessionIds.has(session.id), onClick: () => openRow(session), children: react.createElement(HighlightedText, { text: rowTitle, query, allowTokenFallback: true }) }),
-                      (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsMeta", children: [
-                        archiveTimeLabel(session.updatedAt, t),
-                        hitCount > 0 && (0, react_jsx_runtime.jsx)("span", { className: "dsham_hitBadge", children: t("discovery.hitCount", { n: hitCount }) })
-                      ] }),
-                      rowMatch !== undefined && react.createElement("button", { type: "button", className: "dsham_settingsSnippet", disabled: busy, title: t(canMenuPreview ? "discovery.preview" : "archives.openSession"), onClick: () => canMenuPreview ? preview.open(session, query) : openRow(session) }, react.createElement(HighlightedText, { text: rowMatch.snippet ?? "", query, allowTokenFallback: true }))
-                    ] }),
-                    (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsActions", children: [
-                      typeof setSessionFavorite === "function" ? settingsButton({ variant: "outline", className: "dsham_iconAction" + (favoriteSet.has(session.id) ? " dsham_favoriteOn" : ""), title: t(favoriteSet.has(session.id) ? "organizer.unfavorite" : "organizer.favorite"), "aria-pressed": favoriteSet.has(session.id), "aria-label": t(favoriteSet.has(session.id) ? "organizer.unfavorite" : "organizer.favorite") + t("common.separator") + rowTitle, disabled: busy || favoriteBusy || !favoritesReady, onClick: () => toggleFavorite(session.id), children: (0, react_jsx_runtime.jsx)("svg", { viewBox: "0 0 16 16", width: 16, height: 16, fill: favoriteSet.has(session.id) ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinejoin: "round", "aria-hidden": true, style: { display: "block" }, children: (0, react_jsx_runtime.jsx)("path", { d: STAR_PATH }) }) }) : null,
-                      !isArchived && canMenuPreview ? settingsButton({
-                        variant: "outline", className: "dsham_iconAction",
-                        title: t("discovery.preview"), "aria-label": t("discovery.preview") + t("common.separator") + rowTitle,
-                        disabled: busy,
-                        onClick: () => preview.open(session, query),
-                        icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconBrowseOutlineMedium, { size: 16 })
-                      }) : null,
-                      settingsButton({
-                        variant: "outline", className: "dsham_rowAction",
-                        title: archiveAction, "aria-label": archiveAction, children: archiveAction,
-                        disabled: busy || unarchivingSessionIds.has(session.id),
-                        onClick: () => isArchived ? onUnarchive(session.id) : performArchive([session.id])
-                      }),
-                      isArchived || canMenuPreview || exportSessionMarkdown !== undefined ? (0, react_jsx_runtime.jsx)(ArchivedSessionMenu, {
-                        busy: busy || unarchivingSessionIds.has(session.id),
-                        t,
-                        title: rowTitle,
-                        onCopyId: () => copyId(session),
-                        onPreview: canMenuPreview ? () => preview.open(session, query) : undefined,
-                        onCopyMarkdown: copyMarkdownForSession ? () => copyMarkdownForSession(session.id) : undefined,
-                        onExportMarkdown: downloadMarkdownForSession ? () => downloadMarkdownForSession(session.id) : undefined,
-                        onRestoreOpen: isArchived ? () => viewConversation(session, true) : undefined,
-                        onDelete: isArchived ? () => requestDelete({ kind: "session", session }) : undefined
-                      }) : null
-                    ] })
-                  ]
-                }, session.id);
-			};
-			const renderGroup = (group: ArchivedGroup, rows: ReactNode) => {
-					const target = archivedBatchTargetForGroup(group.key);
-					const completeIds = () => groups.find(item => item.key === group.key)?.sessions.map(session => session.id) ?? [];
-					return (0, react_jsx_runtime.jsxs)("section", {
-						className: "dsham_settingsGroup",
-						children: [(0, react_jsx_runtime.jsxs)("div", {
-							className: "dsham_settingsGroupHeading",
-							children: [(0, react_jsx_runtime.jsx)("h3", { className: "dsham_settingsGroupTitle", children: (0, react_jsx_runtime.jsxs)("button", { type: "button", className: "dsham_groupToggle", "aria-expanded": !collapsedGroups.has(group.key), "aria-controls": "dsham-group-" + encodeURIComponent(group.key), onClick: () => setCollapsedGroups((previous) => { const next = new Set(previous); if (next.has(group.key)) next.delete(group.key); else next.add(group.key); return next; }), children: [(0, react_jsx_runtime.jsx)(collapsedGroups.has(group.key) ? _deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutlineMedium : _deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineMedium, {}), (0, react_jsx_runtime.jsx)(collapsedGroups.has(group.key) ? _deepseek_ai_dsh_client_ui_primitives.IconFolderCloseMedium : _deepseek_ai_dsh_client_ui_primitives.IconFolderOpenOutlineMedium, {}), (0, react_jsx_runtime.jsx)("span", { children: group.title })] }) }), (0, react_jsx_runtime.jsxs)("div", { className: "dsham_settingsGroupMeta", children: [(0, react_jsx_runtime.jsx)("span", { className: "dsham_settingsCount", children: t("archives.sessionCount", { n: group.sessions.length }) }), (0, react_jsx_runtime.jsx)(ArchivedGroupActions, { group, busy, onArchive: isArchived ? undefined : () => requestArchive(completeIds(), group), onRestore: () => onBatchUnarchive(target), onDelete: () => requestDelete({ kind: "batch", target, title: group.title, count: isArchived ? deriveArchivedBatchIds(workspaceState.archivedSessionIds, workspaceState.items, target).length : completeIds().length }), t })] })]
-						}), (0, react_jsx_runtime.jsx)("div", {
-							className: "dsham_settingsList", id: "dsham-group-" + encodeURIComponent(group.key),
-							hidden: collapsedGroups.has(group.key) || undefined,
-							children: !collapsedGroups.has(group.key) && rows
-						})]
-					}, group.key);
-				};
-			const windowed = visibleSessionIds.length > archiveWindowThreshold &&
-				typeof IntersectionObserver !== "undefined" && typeof ResizeObserver !== "undefined";
-			const groupRows = windowed
-				? react.createElement(WindowedArchiveGroups, {
-					groups: filteredGroups, collapsed: collapsedGroups, renderGroup, renderRow, viewState,
-					previewId: preview.target?.session.id, hasSnippet: id => contentMatches.has(id),
-					scopeKey: JSON.stringify([archiveTab, project, sortBy, query, searchScope, favoritesOnly, dateFrom, dateTo]),
-				})
-				: filteredGroups.map(group => renderGroup(group, collapsedGroups.has(group.key) ? null : group.sessions.map(renderRow)));
-			const onSectionKeyDown = (event: { key?: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; target?: unknown; currentTarget?: unknown; preventDefault?(): void }) => {
-				const el = event.target as HTMLElement | null;
-				const inField = Boolean(el?.closest?.("input, textarea, select, [contenteditable='true'], dialog[open]"));
-				if (inField) return;
-				if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey) {
-					const rootEl = event.currentTarget as HTMLElement | null;
-					const input = rootEl?.querySelector?.<HTMLInputElement>("#dsham-search-input");
-					if (input && !input.disabled) {
-						event.preventDefault?.();
-						input.focus();
-						input.select?.();
-					}
-				}
-			};
-			return (0, react_jsx_runtime.jsxs)("section", {
-				className: "dsham_settings",
-				"aria-label": t("archives.title"),
-				onKeyDown: onSectionKeyDown,
-				children: [(0, react_jsx_runtime.jsx)("style", { children: ARCHIVE_TABS_CSS + ARCHIVE_SETTINGS_CSS + ARCHIVE_SETTINGS_BATCH_CSS + ARCHIVE_SETTINGS_SELECTION_CSS }), (0, react_jsx_runtime.jsxs)("div", {
-					// 设置页使用独立布局容器，避免被 Codex UI 的会话 header 页签适配器识别。
-					className: "dsham_settingsHeader",
-					children: [(0, react_jsx_runtime.jsx)("h2", { children: t("archives.title") }), react.createElement("div", tabsShell(busy || unarchivingSessionIds.size > 0, (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.SegmentedTabs, {
-						className: "dsham_archiveTabs", label: t("archives.title"), value: archiveTab === "unarchived" ? "unarchived" : "archived", onChange: (value: string) => switchTab(value === "unarchived" ? "unarchived" : "archived"),
-					items: [
-						{
-							value: "archived",
-							label: (0, react_jsx_runtime.jsxs)("span", {
-								className: "dsham_tabLabel",
-								children: [
-									(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconArchiveOutlineMedium, { size: 14 }),
-									(0, react_jsx_runtime.jsx)("span", { children: t("archives.tab.archived") }),
-									isArchived && totalTabCount > 0 && (0, react_jsx_runtime.jsx)("span", { className: "dsham_tabCount", children: totalTabCount })
-								]
-							}),
-							id: "dsham-tab-archived",
-							panelId: "dsham-archive-panel"
-						},
-						{
-							value: "unarchived",
-							label: (0, react_jsx_runtime.jsxs)("span", {
-								className: "dsham_tabLabel",
-								children: [
-									(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconFolderCloseMedium, { size: 14 }),
-									(0, react_jsx_runtime.jsx)("span", { children: t("archives.tab.unarchived") }),
-									!isArchived && totalTabCount > 0 && (0, react_jsx_runtime.jsx)("span", { className: "dsham_tabCount", children: totalTabCount })
-								]
-							}),
-							id: "dsham-tab-unarchived",
-							panelId: "dsham-archive-panel"
-						}
-					]
-					})))]
-				}), (0, react_jsx_runtime.jsxs)("div", { id: "dsham-archive-panel", role: "region", "aria-label": t(archiveTab === "unarchived" ? "archives.tab.unarchived" : "archives.tab.archived"), children: [searchToolbar, react.createElement("style", null, discoveryCss), react.createElement(SearchStatus, { state: contentSearch, t }), archiveTarget === null && error !== null && (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsError", role: "alert", children: error }), notice !== null && (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsStatus", role: "status", children: notice }), renderOrganizer("feedback"), (visibleSessionIds.length > 0 || selectedSessionIds.length > 0) && (0, react_jsx_runtime.jsx)(ArchiveSelectionToolbar, {
-					selectedCount: selectedSessionIds.length,
-					hiddenCount: selectedSessionIds.length - selectedVisibleCount,
-					allVisibleSelected, selectedVisibleCount, visibleCount: visibleSessionIds.length, busy, t,
-					onToggle: toggleVisibleSelection,
-					onClear: () => setSelectedSessionIds([]),
-					onArchive: isArchived ? undefined : () => requestArchive([...selectedSessionIds]),
-					onRestore: onSelectedUnarchive,
-					onDelete: () => requestDelete({ kind: "batch", target: { scope: "sessions", sessionIds: selectedSessionIds }, count: selectedSessionIds.length })
-				}), groups.length === 0 ? (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsEmpty", children: t(isArchived ? "archives.empty" : "archives.emptyUnarchived") }) : filteredGroups.length === 0 ? (0, react_jsx_runtime.jsxs)("div", {
-					className: "dsham_settingsEmpty",
-					children: [
-						contentSearch.status === "loading" || contentSearch.status === "error" || contentSearch.failures.length ? null : (0, react_jsx_runtime.jsx)("p", { className: "dsham_emptyText", children: t("archives.emptyFiltered") }),
-						!(contentSearch.status === "loading" || contentSearch.status === "error" || contentSearch.failures.length) && (activeFilterCount > 0 || Boolean(query.trim())) && (0, react_jsx_runtime.jsx)("div", {
-							className: "dsham_emptyActions",
-							children: settingsButton({ disabled: busy, onClick: () => { setQuery(""); resetFilters(); }, children: t("discovery.clear") })
-						})
-					]
-				}) : groupRows, renderOrganizer("tools"), react.createElement(SettingsModal, {
-                    width: 900,
-                    className: "dsham_modalWide",
-                    returnSessionId: preview.target?.session.id,
-                    t,
-                    open: preview.target !== null,
-                    onClose: preview.close,
-                    title: preview.target ? displayTitle(preview.target.session, t) : t("discovery.preview"),
-                    footer: (0, react_jsx_runtime.jsxs)("div", {
-                        className: "dsham_previewModalFooterBar",
-                        children: [
-                            previewIndex >= 0 && visibleSessionIds.length > 1
-                                ? (0, react_jsx_runtime.jsxs)("div", {
-                                    className: "dsham_previewSessionNav",
-                                    children: [
-                                        settingsButton({
-                                            variant: "outline",
-                                            disabled: busy || previewIndex <= 0,
-                                            title: `${t("discovery.prevSession")} (Alt+↑)`,
-                                            "aria-label": t("discovery.prevSession"),
-                                            onClick: () => stepPreviewSession(-1),
-                                            children: "←"
-                                        }),
-                                        (0, react_jsx_runtime.jsx)("span", {
-                                            className: "dsham_previewSessionPos",
-                                            children: `${previewIndex + 1} / ${visibleSessionIds.length}`
-                                        }),
-                                        settingsButton({
-                                            variant: "outline",
-                                            disabled: busy || previewIndex >= visibleSessionIds.length - 1,
-                                            title: `${t("discovery.nextSession")} (Alt+↓)`,
-                                            "aria-label": t("discovery.nextSession"),
-                                            onClick: () => stepPreviewSession(1),
-                                            children: "→"
-                                        })
-                                    ]
-                                })
-                                : (0, react_jsx_runtime.jsx)("span", {}),
-                            (0, react_jsx_runtime.jsxs)("div", {
-                                className: "dsham_previewModalPrimaryBtns",
-                                children: [
-                                    isArchived && preview.target && modalFooterButton({
-                                        variant: "outline",
-                                        disabled: busy,
-                                        onClick: () => {
-                                            if (preview.target) {
-                                                const session = preview.target.session;
-                                                preview.close();
-                                                return viewConversation(session, true);
-                                            }
-                                        },
-                                        children: t("archives.restoreOpen")
-                                    }),
-                                    modalFooterButton({
-                                        variant: "primary",
-                                        disabled: busy,
-                                        onClick: () => {
-                                            if (preview.target) {
-                                                const session = preview.target.session;
-                                                preview.close();
-                                                return viewConversation(session);
-                                            }
-                                        },
-                                        children: t("discovery.openFull")
-                                    })
-                                ]
-                            })
-                        ]
-                    }),
-                    children: react.createElement(PreviewContent, {
-                        preview,
-                        t,
-                        MarkdownText: _deepseek_ai_dsh_client_ui_primitives.MarkdownText,
-                        exportBusy,
-                        onCopyMarkdown: preview.target && copyMarkdownForSession ? () => { if (preview.target) void copyMarkdownForSession(preview.target.session.id); } : undefined,
-                        onExportMarkdown: preview.target && downloadMarkdownForSession ? () => { if (preview.target) void downloadMarkdownForSession(preview.target.session.id); } : undefined,
-                    })
-                }), (0, react_jsx_runtime.jsx)(SettingsModal, {
-					t,
-					open: archiveTarget !== null,
-					onClose: closeArchive,
-					title: t("archives.archiveTitle", { n: archiveTarget?.length ?? 0 }), description: archiveGroup === null ? t("archives.archiveSelectedDesc") : t(archiveGroup.key === ARCHIVE_UNGROUPED_KEY ? "archives.archiveUngroupedDesc" : "archives.archiveProjectDesc", { name: archiveGroup.title, n: archiveTarget?.length ?? 0 }),
-					footer: (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
-						modalFooterButton({ disabled: busy, onClick: closeArchive, children: t("cancel") }),
-						modalFooterButton({ variant: "primary", disabled: busy || !archiveTarget?.length, onClick: confirmArchive, children: t("archives.archiveSelected") })
-					] }), children: (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
-						organizeBatch && (0, react_jsx_runtime.jsx)("p", { children: t(idleRequest ? "organizer.idleConfirm" : "organizer.manualConfirm") }),
-						organizeBatch && (0, react_jsx_runtime.jsx)("div", { className: "dsham_archivePreview", children: (archiveTarget ?? []).map((id) => (0, react_jsx_runtime.jsxs)("label", { children: [(0, react_jsx_runtime.jsx)(SelectionCheckbox, { checked: true, disabled: busy, label: displayTitle(sessions.byId[id] ?? { id }, t), onChange: () => setArchiveTarget((current) => (current ?? []).filter((value) => value !== id)) }), displayTitle(sessions.byId[id] ?? { id }, t)] }, id)) }),
-						batchProgress && (0, react_jsx_runtime.jsxs)("div", { role: "status", children: [(0, react_jsx_runtime.jsx)("progress", { value: batchProgress.done, max: Math.max(1, batchProgress.total) }), t("organizer.progressCount", { done: batchProgress.done, total: batchProgress.total })] }),
-						error !== null && (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsError", role: "alert", children: error })
-					] })
-					}), (0, react_jsx_runtime.jsx)(SettingsModal, {
-					t,
-					open: stopArchive !== null,
-					onClose: () => { if (!busy) { setStopArchive(null); setError(null); } },
-					title: t("archiveActive.title"),
-					...stopArchive === null ? {} : { description: t("archiveActive.desc", { name: stopArchive.title, kinds: stopArchive.kinds }) },
-					footer: (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
-						modalFooterButton({ disabled: busy, onClick: () => { if (!busy) { setStopArchive(null); setError(null); } }, children: t("cancel") }),
-						modalFooterButton({ danger: true, disabled: busy, onClick: async () => {
-							if (archiveBusy.current || busy || stopArchive === null || typeof archiveSession !== "function") return;
-							archiveBusy.current = true; setBusy(true); setError(null);
-							try {
-								await archiveSession(stopArchive.sessionId, { stopActivity: true });
-								setSelectedSessionIds((previous) => previous.filter((id) => stopArchive === null || id !== stopArchive.sessionId));
-								setArchiveTab("archived");
-								setNotice(t("archives.archiveSuccess", { n: 1 }));
-								setStopArchive(null);
-							} catch (reason) {
-								setError(reason instanceof Error ? reason.message : String(reason));
-							} finally { archiveBusy.current = false; setBusy(false); }
-						}, children: t("archiveActive.confirm") })
-					] }),
-					children: error !== null && (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsError", role: "alert", children: error })
-                }), (0, react_jsx_runtime.jsx)(SettingsModal, {
-					t,
-					open: deleteTarget !== null,
-					onClose: closeDelete,
-					title: deleteDialogTitle,
-					...deleteDialogDescription === void 0 ? {} : { description: deleteDialogDescription },
-					footer: (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [modalFooterButton({ disabled: busy, onClick: closeDelete, children: t("cancel") }), modalFooterButton({ danger: true, disabled: busy, onClick: confirmDelete, children: deleteConfirmLabel })] }),
-					children: (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
-						busy && (0, react_jsx_runtime.jsxs)("div", { role: "status", children: [deleteTarget?.kind === "batch" ? t("archives.deleteBatchPending") : t("deleteSession.pending"), batchProgress && (0, react_jsx_runtime.jsx)("progress", { value: batchProgress.done, max: Math.max(1, batchProgress.total), "aria-label": t("organizer.progress") }), batchProgress && t("organizer.progressCount", { done: batchProgress.done, total: batchProgress.total })] }),
-						error !== null && (0, react_jsx_runtime.jsx)("div", { className: "dsham_settingsError", role: "alert", children: error })
-					] })
-				})] })]
-			});
-		}
-		//#endregion
-		//#region ../../../node_modules/.pnpm/clsx@2.1.1/node_modules/clsx/dist/clsx.mjs
-		function r(e: unknown): string {
-			var t, f, n = "";
-			if ("string" == typeof e || "number" == typeof e) n += e;
-			else if ("object" == typeof e) if (Array.isArray(e)) {
-				var o = e.length;
-				for (t = 0; t < o; t++) e[t] && (f = r(e[t])) && (n && (n += " "), n += f);
-			} else for (f in e) (e as Record<string, unknown>)[f] && (n && (n += " "), n += f);
-			return n;
-		}
-		function clsx(..._values: unknown[]) {
-			for (var e, t, f = 0, n = "", o = arguments.length; f < o; f++) (e = arguments[f]) && (t = r(e)) && (n && (n += " "), n += t);
-			return n;
-		}
-		/** 识别删除路径上“会话已不存在”的稳定标记；保留旧文案作兜底。 */
-		function isUnknownSessionError(reason: unknown) {
-			const message = reason instanceof Error ? reason.message : String(reason);
-			return message.includes("UNKNOWN_SESSION") || message.includes("no such session");
-		}
-		/** 把删除失败转成当前语言的用户文案。 */
-		function formatDeleteError(reason: unknown, t: Translate) {
-			if (isUnknownSessionError(reason)) return t("deleteSession.unknown");
-			const detail = reason instanceof Error ? reason.message : String(reason);
-			return t("deleteSession.failed", { detail });
-		}
-		function formatUnarchiveError(reason: unknown, t: Translate) {
-			if (isUnknownSessionError(reason)) return t("archives.unarchiveUnknown");
-			const detail = reason instanceof Error ? reason.message : String(reason);
-			return t("archives.unarchiveFailed", { detail });
-		}
-		function formatBatchFailures(failures: { sessionId: string; message: string }[], t: Translate, format = formatArchiveError) {
-			return failures.map((failure) => failure.sessionId + t("common.separator") + format(new Error(failure.message), t)).join("\n");
-		}
-		function formatArchiveError(reason: unknown, t: Translate) {
-			if (isUnknownSessionError(reason)) return t("archives.archiveUnknown");
-			const detail = reason instanceof Error ? reason.message : String(reason);
-			return t("archives.archiveFailed", { detail });
-		}
-		/** 0.1.7 宿主拒绝运行中会话时，客户端错误不共享类身份，只认错误名和活动列表。 */
-		function activeSessionActivity(reason: unknown) {
-			if (reason === null || typeof reason !== "object") return;
-			const error = record(reason);
-			const rpc = error.rpcError !== null && typeof error.rpcError === "object" ? record(error.rpcError) : undefined;
-			const direct = error.name === "WorkspaceActiveSessionError" ? error.activity : undefined;
-			const details = rpc?.details;
-			const wrapped = error.name === "WorkspaceArchiveError" && rpc?.code === "workspace/session-active" && details !== null && typeof details === "object"
-				? record(details).activity
-				: undefined;
-			const activity = Array.isArray(direct) ? direct : Array.isArray(wrapped) ? wrapped : undefined;
-			if (activity === undefined) return;
-			const kinds = activity.flatMap((item) => {
-				if (item === null || typeof item !== "object") return [];
-				const kind = record(item).kind;
-				return typeof kind === "string" && kind.length > 0 ? [kind] : [];
-			});
-			return kinds.length > 0 ? kinds : undefined;
-		}
-		function activeSessionRefusal(reason: unknown) {
-			const kinds = activeSessionActivity(reason);
-			if (kinds === undefined || reason === null || typeof reason !== "object") return;
-			const error = record(reason);
-			const details = error.rpcError !== null && typeof error.rpcError === "object" ? record(error.rpcError).details : undefined;
-			const wrappedId = details !== null && typeof details === "object" ? record(details).sessionId : undefined;
-			const sessionId = typeof error.sessionId === "string" ? error.sessionId : typeof wrappedId === "string" ? wrappedId : undefined;
-			return sessionId === undefined ? undefined : { sessionId, kinds };
-		}
-		function activeArchiveFromMessage(sessionId: string, message: string) {
-			const match = /^cannot archive session '(?:[^'\\]|\\')*': the session is active \((.*)\)$/.exec(message);
-			if (match === null) return;
-			const kinds = match[1].split(", ").filter((kind) => kind.length > 0);
-			return kinds.length > 0 ? { sessionId, kinds } : undefined;
-		}
-		function formatForkError(reason: unknown, t: Translate) {
-			const detail = reason instanceof Error ? reason.message : String(reason);
-			return t("archives.forkFailed", { detail });
-		}
-		/**
-		 * 判断会话是否属于当前工作区主任务侧栏的候选。
-		 * 与官方 `sessionVisible` 对齐：排除已归档、子代理、未开始的空白占位和缺失摘要。
-		 * IM 渠道与定时任务不再排除，这两类会话会随对应插件放开进入主侧栏。
-		 */
-		function isWorkspaceTaskCandidate(id: string, sessionMap: Record<string, { origin?: string; blank?: boolean }> | undefined, archived: Set<string>): boolean {
-			if (!id || archived.has(id)) return false;
-			// 侧栏只渲染有摘要的会话；缺失摘要的 ID 不属于“所见”，不能参与批量归档。
-			const summary = sessionMap?.[id];
-			if (summary === undefined) return false;
-			// 子代理不是主任务会话，官方侧栏也不渲染。
-			if (summary.origin === "subagent") return false;
-			// 排除未发生对话的空白占位会话（原生侧栏默认隐藏）。
-			if (summary.blank) return false;
-			return true;
-		}
-		/**
-		 * 从点击目标定位侧栏工作区行，供工作区菜单注入使用。
-		 * 只认最近的 `data-row-key` 行：会话行、溢出项或空白区域一律返回 null，
-		 * 避免上一次点击工作区留下的上下文串到单条会话的 `...` 菜单。
-		 */
-		function workspaceMenuTriggerFrom(target: Element | null): { workspaceId: string; title: string } | null {
-			const row = target?.closest<HTMLElement>("[data-row-key]") ?? null;
-			if (row === null) return null;
-			const key = row.getAttribute("data-row-key") ?? "";
-			if (!key.startsWith("workspace:")) return null;
-			const workspaceId = key.slice("workspace:".length);
-			if (!workspaceId) return null;
-			const titleEl = row.querySelector<HTMLElement>(".title") ?? row.querySelector<HTMLElement>("[class*='title']");
-			return { workspaceId, title: titleEl?.textContent?.trim() || workspaceId };
-		}
-		/**
-		 * 从侧栏工作区行或会话行中定位其操作菜单（"..."）触发按钮。
-		 * 优先按 rowActions 下的 actions 语义匹配，避免误取新建会话、折叠或收藏等非菜单按钮。
-		 */
-		function findRowMenuButton(row: HTMLElement): HTMLButtonElement | null {
-			const actionsContainer = row.querySelector<HTMLElement>('[class*="rowActions"]');
-			if (!actionsContainer) return null;
+		const onStarToggle = (ev: Event) => {
+			const d = (ev as CustomEvent<{ mode?: FavoriteStarMode; enabled?: boolean }>)?.detail;
+			if (d?.mode === "all" || d?.mode === "favorites" || d?.mode === "none") starMode = d.mode;
+			else if (typeof d?.enabled === "boolean") starMode = d.enabled ? "all" : "none";
+			else if (typeof getStarMode === "function") starMode = resolveMode(getStarMode());
+			updateStarStyle(); schedulePass();
+		};
+		if (typeof window !== "undefined") window.addEventListener?.("dsham-favorite-star-toggle", onStarToggle);
+		observer.observe(document.body, { childList: true, subtree: true });
+		favoriteRow.ensure().catch(() => {});
+		const unsubs = [favoriteRow.subscribe(schedulePass), ctx.sessions.list?.subscribe?.(schedulePass), ctx.workspaces.list?.subscribe?.(schedulePass)].filter((fn): fn is () => void => typeof fn === "function");
+		schedulePass();
 
-			const buttons = Array.from(actionsContainer.querySelectorAll<HTMLButtonElement>("button"));
-			if (buttons.length === 0) return null;
-
-			const isStarButton = (btn: HTMLButtonElement): boolean => {
-				const className = btn.getAttribute("class") ?? "";
-				if (className.includes("dsham_rowStar")) return true;
-				if (typeof btn.closest === "function" && Boolean(btn.closest(".dsham_starSlot"))) return true;
-				return false;
-			};
-
-			const actionBtn = buttons.find((btn) => {
-				if (isStarButton(btn)) return false;
-				if (btn.getAttribute("aria-haspopup") === "menu") return true;
-				const label = (btn.getAttribute("aria-label") ?? btn.getAttribute("title") ?? "").toLowerCase();
-				if (/new|create|新建|add|\+|созда|crear|créer|erstellen|novo|新規/.test(label)) return false;
-				return /action|操作|действи|more|更多|选项|options|menu|acción|acciones|más|mais|plus|weitere|ações|その他/.test(label);
-			});
-			return actionBtn ?? null;
-		}
-		/** 判断一个被点击的按钮是否为行操作菜单触发按钮。 */
-		function isRowMenuButton(button: HTMLButtonElement, row: HTMLElement): boolean {
-			const menuBtn = findRowMenuButton(row);
-			if (menuBtn === button) return true;
-			const label = (button.getAttribute("aria-label") ?? button.getAttribute("title") ?? "").toLowerCase();
-			return /action|操作|действи|more|更多|选项|options|menu|acción|más|mais|plus|weitere|ações|その他/.test(label);
-		}
-		/**
-		 * 监听侧栏工作区行与会话行的整行右键点击，阻止系统默认右键菜单并唤起对应的 "..." 操作菜单。
-		 * 若右键在输入框（重命名中）或特定功能按钮（如新建、星标），则放行或避让。
-		 */
-		function setupSidebarRowContextMenu(): () => void {
-			if (typeof document === "undefined" || typeof document.addEventListener !== "function") return () => {};
-
-			const onContextMenu = (event: MouseEvent) => {
-				const target = event.target as Element | null;
-				if (!target) return;
-
-				if (target.closest("input, textarea, [contenteditable='true']")) return;
-
-				const row = target.closest<HTMLElement>('[data-row-key^="workspace:"], [data-row-key^="session:"]');
-				if (!row) return;
-
-				const clickedButton = target.closest<HTMLButtonElement>("button");
-				if (clickedButton && !isRowMenuButton(clickedButton, row)) {
-					return;
+		return {
+			dispose() {
+				disposed = true;
+				if (typeof window !== "undefined") window.removeEventListener?.("dsham-favorite-star-toggle", onStarToggle);
+				observer.disconnect();
+				for (const fn of unsubs) fn();
+				for (const attr of [FAVORITES_HIDDEN_ATTR, "data-dsham-favorited", "data-dsham-has-status"]) {
+					for (const el of document.querySelectorAll<HTMLElement>(`[${attr}]`)) el.removeAttribute(attr);
 				}
-
-				const menuBtn = findRowMenuButton(row);
-				if (!menuBtn) return;
-
-				event.preventDefault();
-				event.stopPropagation();
-
-				menuBtn.click();
-			};
-
-			document.addEventListener("contextmenu", onContextMenu, true);
-			return () => {
-				document.removeEventListener("contextmenu", onContextMenu, true);
-			};
-		}
-		const WORKSPACE_DELETE_TEXTS = [
-			"删除工作区",
-			"delete workspace",
-			"ワークスペースを削除",
-			"eliminar espacio de trabajo",
-			"supprimer l'espace de travail",
-			"arbeitsbereich löschen",
-			"удалить рабочую область",
-			"удалить рабочее",
-			"excluir espaço de trabalho"
-		];
-		/** 识别工作区操作菜单里的“删除工作区”项；文案缺失时用 danger 类名兜底。 */
-		function isWorkspaceDeleteMenuItem(item: { textContent: string | null; className: string }, allowDangerFallback = true): boolean {
-			const text = (item.textContent ?? "").toLowerCase();
-			if (WORKSPACE_DELETE_TEXTS.some((kw) => text.includes(kw.toLowerCase()))) return true;
-			return allowDangerFallback && /(?:^|[_\s-])danger(?:$|[_\s-])/i.test(item.className);
-		}
-		const EMPTY_PENDING_INTERACTIONS = new Map<string, { kind: string }>();
-		const EMPTY_COMPLETED_SESSIONS = /* @__PURE__ */ new Set<string>();
-		const EMPTY_SESSION_STATUS: StatusMap = new Map();
-		function useEmptySessionPendingInteraction<T>(selector: (value: Map<string, { kind: string }>) => T) {
-			return selector(EMPTY_PENDING_INTERACTIONS);
-		}
-		function useEmptySessionStatus<T>(selector: (value: StatusMap) => T) {
-			return selector(EMPTY_SESSION_STATUS);
-		}
-		function factsFromSessionStatus(status: StatusMap) {
-			const pending = new Map<string, { kind: string }>();
-			const completed = new Set<string>();
-			if (status instanceof Map) {
-				for (const [id, entry] of status) {
-					if (entry?.pendingInteraction !== undefined) pending.set(id, entry.pendingInteraction);
-					if (entry?.completionUnread === true) completed.add(id);
-				}
-			}
-			return { pending, completed };
-		}
-		function useSessionUiFacts(usePending: PendingHook, useStatus: StatusHook, preferStatus: boolean) {
-			const pending = usePending((s) => s);
-			const status = useStatus((s) => s);
-			return preferStatus ? factsFromSessionStatus(status) : { pending, completed: EMPTY_COMPLETED_SESSIONS };
-		}
-		const sidebarReveal = {
-			listeners: new Set<(sessionId: string) => void>(),
-			request(sessionId: string) {
-				for (const listener of this.listeners) listener(sessionId);
+				for (const b of document.querySelectorAll<HTMLElement>(`[${FAVORITES_ONLY_MARKER}]`)) b.parentElement?.remove();
+				for (const s of document.querySelectorAll<HTMLElement>(`.${ROW_STAR_SLOT_CLASS}`)) s.remove();
+				if (passTimer !== null) clearTimeout(passTimer);
+				if (passRaf !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(passRaf);
+				if (retryTimer !== null) clearTimeout(retryTimer);
 			},
-			subscribe(listener: (sessionId: string) => void) {
-				this.listeners.add(listener);
-				return () => { this.listeners.delete(listener); };
-			}
+			setFavoriteStarEnabled(next: boolean) { starMode = next ? "all" : "none"; updateStarStyle(); schedulePass(); },
+			isFavoriteStarEnabled: () => starMode !== "none",
+			setFavoriteStarMode(next: FavoriteStarMode) { starMode = next; updateStarStyle(); schedulePass(); },
+			getFavoriteStarMode: () => starMode,
 		};
-		/** Row display title: blank rows show the localized New Session label. */
-		function displayTitle(node: { blank?: boolean; title?: string; displayTitle?: string }, t: Translate) {
-			return node.blank ? t("session.new") : node.title ?? node.displayTitle ?? "";
+	}
+
+	function applySettingsNavIcon(button: HTMLElement, label: string): boolean {
+		const isOwn = String(label ?? "").trim().length > 0 && String(button.textContent ?? "").trim() === String(label ?? "").trim();
+		if (isOwn) {
+			const hasSlotIcon = Array.from(button.children).some((c) => c.tagName === "SPAN" && (c.className.includes("navIcon") || c.getAttribute("aria-hidden") === "true")) || Boolean(button.querySelector?.('[class*="navIcon"]'));
+			if (hasSlotIcon) { if (button.hasAttribute(SETTINGS_NAV_ICON_MARKER)) { button.removeAttribute(SETTINGS_NAV_ICON_MARKER); return true; } return false; }
+			if (button.getAttribute(SETTINGS_NAV_ICON_MARKER) === "") return false;
+			button.setAttribute(SETTINGS_NAV_ICON_MARKER, ""); return true;
 		}
-		/** 归档页使用绝对时间，方便在历史记录中准确辨识会话。 */
-		function archiveTimeLabel(updatedAt: number, t: Translate) {
-			const date = new Date(updatedAt);
-			const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-			return t("archives.timestamp", { date: t("date.ymd", { y: date.getFullYear(), m: date.getMonth() + 1, d: date.getDate() }), time });
-		}
-		//#region dsh-archive-manager: settings section
-		const ARCHIVE_TABS_CSS = [
-			".dsham_archiveTabsLocked{opacity:.5}",
-			".dsham_archiveTabs{display:grid!important;box-sizing:border-box!important;height:32px!important;min-height:32px!important;max-height:32px!important;padding:2px!important;border:0!important;border-radius:var(--dsw-radius-sm,8px)!important;box-shadow:inset 0 0 0 .5px var(--dsw-alias-border-l2)!important;background:var(--dsw-alias-bg-layer-1)!important}",
-			".dsham_archiveTabs>span[aria-hidden=\"true\"],.dsham_archiveTabs>[class*=\"indicator\"]{inset:2px auto 2px 2px!important;width:calc((100% - 4px)/2)!important;border-radius:6px!important;border:0.5px solid var(--dsw-alias-border-l3,rgba(255,255,255,.12))!important;background:var(--dsw-alias-bg-layer-3,rgba(255,255,255,.08))!important;box-shadow:none!important}",
-			".dsham_archiveTabs [role=tab]{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:6px!important;height:28px!important;padding:0 12px!important;border-radius:6px!important;font-size:13px!important;line-height:20px!important;color:var(--dsw-alias-label-secondary)!important;text-align:center!important;box-sizing:border-box!important;transition:color 150ms ease!important}",
-			".dsham_archiveTabs [role=tab]:hover{color:var(--dsw-alias-label-primary)!important}",
-			".dsham_archiveTabs [role=tab][aria-selected=\"true\"]{color:var(--dsw-alias-label-primary)!important;font-weight:600!important}",
-			".dsham_tabLabel{display:inline-flex;align-items:center;justify-content:center;gap:6px}",
-			".dsham_tabLabel svg{flex:none;display:block}",
-			".dsham_tabCount{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:500;line-height:1;font-variant-numeric:tabular-nums}"
-		].join("");
-		// 设置导航图标：100% 对齐 dshmarket 规范，采用纯属性标记 + CSS ::before 伪元素，禁止 DOM prepend 注入避免移动端文字重叠
-		const SETTINGS_NAV_ICON_MARKER = "data-dsham-nav-icon";
-		const SETTINGS_NAV_ROW_SELECTOR = '[role="dialog"] nav button';
-		const ARCHIVE_NAV_ICON_CSS = [
-			`[${SETTINGS_NAV_ICON_MARKER}] > svg { display: none !important; }`,
-			`[${SETTINGS_NAV_ICON_MARKER}]::before {`,
-			`  content: '';`,
-			`  flex: none;`,
-			`  width: 16px;`,
-			`  height: 16px;`,
-			`  background-color: currentColor;`,
-			`  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.3%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M13.5%202.5H2.5C1.94772%202.5%201.5%202.94772%201.5%203.5V4.5C1.5%205.05228%201.94772%205.5%202.5%205.5H13.5C14.0523%205.5%2014.5%205.05228%2014.5%204.5V3.5C14.5%202.94772%2014.0523%202.5%2013.5%202.5Z%22%2F%3E%3Cpath%20d%3D%22M2.5%205.5V13.5C2.5%2013.7652%202.60536%2014.0196%202.79289%2014.2071C2.98043%2014.3946%203.23478%2014.5%203.5%2014.5H12.5C12.7652%2014.5%2013.0196%2014.3946%2013.2071%2014.2071C13.3946%2014.0196%2013.5%2013.7652%2013.5%2013.5V5.5%22%2F%3E%3Cpath%20d%3D%22M6.5%209.5H9.5%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") center / contain no-repeat;`,
-			`  mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.3%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M13.5%202.5H2.5C1.94772%202.5%201.5%202.94772%201.5%203.5V4.5C1.5%205.05228%201.94772%205.5%202.5%205.5H13.5C14.0523%205.5%2014.5%205.05228%2014.5%204.5V3.5C14.5%202.94772%2014.0523%202.5%2013.5%202.5Z%22%2F%3E%3Cpath%20d%3D%22M2.5%205.5V13.5C2.5%2013.7652%202.60536%2014.0196%202.79289%2014.2071C2.98043%2014.3946%203.23478%2014.5%203.5%2014.5H12.5C12.7652%2014.5%2013.0196%2014.3946%2013.2071%2014.2071C13.3946%2014.0196%2013.5%2013.7652%2013.5%2013.5V5.5%22%2F%3E%3Cpath%20d%3D%22M6.5%209.5H9.5%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") center / contain no-repeat;`,
-			`  -webkit-mask-repeat: no-repeat;`,
-			`  mask-repeat: no-repeat;`,
-			`  -webkit-mask-position: center;`,
-			`  mask-position: center;`,
-			`  -webkit-mask-size: 16px 16px;`,
-			`  mask-size: 16px 16px;`,
-			`}`
-		].join("\n");
-		/** 设置导航行是否就是本插件的“归档会话”入口。 */
-		function isOwnSettingsNavRow(rowText: string | null | undefined, label: string): boolean {
-			const wanted = String(label ?? "").trim();
-			return wanted.length > 0 && String(rowText ?? "").trim() === wanted;
-		}
-		interface TouchCandidate {
-			nodeType?: number;
-			matches?(selector: string): boolean;
-			querySelector?(selector: string): unknown;
-			closest?(selector: string): unknown;
-		}
-		/** 判断变更批次是否触及指定选择器（含其后代与祖先容器），避免流式输出时每帧全量扫描。 */
-		function mutationTouches(records: readonly MutationRecord[], selector: string): boolean {
-			for (const record of records) {
-				if (record.type === "characterData") {
-					const parent = record.target.parentElement;
-					if (parent !== null && parent.closest(selector) !== null) return true;
-					continue;
-				}
-				const target = record.target as unknown as TouchCandidate | null;
-				if (target && target.nodeType === 1) {
-					if (typeof target.matches === "function" && target.matches(selector)) return true;
-					if (typeof target.closest === "function" && target.closest(selector) !== null) return true;
-				}
-				if (record.addedNodes) {
-					for (const node of record.addedNodes) {
-						if (node.nodeType !== 1) continue;
-						const element = node as unknown as TouchCandidate;
-						if (typeof element.matches === "function" && element.matches(selector)) return true;
-						if (typeof element.querySelector === "function" && element.querySelector(selector) !== null) return true;
-						if (typeof element.closest === "function" && element.closest(selector) !== null) return true;
-					}
-				}
-				if (record.removedNodes) {
-					for (const node of record.removedNodes) {
-						if (node.nodeType !== 1) continue;
-						const element = node as unknown as TouchCandidate;
-						if (typeof element.matches === "function" && element.matches(selector)) return true;
-						if (typeof element.querySelector === "function" && element.querySelector(selector) !== null) return true;
-						if (typeof element.closest === "function" && element.closest(selector) !== null) return true;
-					}
-				}
-			}
-			return false;
-		}
-		/**
-		* 100% 对齐 dshmarket：用纯属性标记控制 ::before 伪元素渲染图标。
-		* 不修改任何 DOM 节点，避免移动端列表项排版下与文字重叠冲突。
-		*/
-		function applySettingsNavIcon(button: HTMLElement, label: string): boolean {
-			const isOwn = isOwnSettingsNavRow(button.textContent, label);
-			if (isOwn) {
-				const hasSlotIcon = Array.from(button.children).some((child) =>
-					child.tagName === "SPAN" &&
-					(child.className.includes("navIcon") || child.getAttribute("aria-hidden") === "true")
-				) || Boolean(button.querySelector?.('[class*="navIcon"]'));
-				if (hasSlotIcon) {
-					if (button.hasAttribute(SETTINGS_NAV_ICON_MARKER)) {
-						button.removeAttribute(SETTINGS_NAV_ICON_MARKER);
-						return true;
-					}
-					return false;
-				}
-				if (button.getAttribute(SETTINGS_NAV_ICON_MARKER) === "") return false;
-				button.setAttribute(SETTINGS_NAV_ICON_MARKER, "");
-				return true;
-			}
-			if (button.hasAttribute(SETTINGS_NAV_ICON_MARKER)) {
-				button.removeAttribute(SETTINGS_NAV_ICON_MARKER);
-				return true;
-			}
-			return false;
-		}
-		/** 卸载时移除标记属性，恢复宿主原始导航图标。 */
-		function restoreSettingsNavIcon(button: HTMLElement): boolean {
-			if (!button.hasAttribute(SETTINGS_NAV_ICON_MARKER)) return false;
-			button.removeAttribute(SETTINGS_NAV_ICON_MARKER);
+		if (button.hasAttribute(SETTINGS_NAV_ICON_MARKER)) { button.removeAttribute(SETTINGS_NAV_ICON_MARKER); return true; }
+		return false;
+	}
+
+	const restoreSettingsNavIcon = (b: HTMLElement) => b.hasAttribute(SETTINGS_NAV_ICON_MARKER) ? (b.removeAttribute(SETTINGS_NAV_ICON_MARKER), true) : false;
+
+	function installSettingsNavIcon(ctx: ClientContext) {
+		if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
+		ctx.effect(() => {
+			const styleId = "dsham-nav-icon-style";
+			let style = document.getElementById(styleId) as HTMLStyleElement | null;
+			if (!style) { style = document.createElement("style"); style.id = styleId; style.textContent = ARCHIVE_NAV_ICON_CSS; (document.head ?? document.documentElement).append(style); }
+			else if (style.textContent !== ARCHIVE_NAV_ICON_CSS) style.textContent = ARCHIVE_NAV_ICON_CSS;
+			let disposed = false; let scheduled = false;
+			const sync = () => {
+				scheduled = false; if (disposed) return;
+				const rows = document.querySelectorAll<HTMLElement>('[role="dialog"] nav button');
+				if (!rows.length) return;
+				const label = ctx.locale.bind(NS)("archives.title");
+				for (const r of rows) applySettingsNavIcon(r, label);
+			};
+			const schedule = () => { if (!scheduled && !disposed) { scheduled = true; if (typeof requestAnimationFrame === "function") requestAnimationFrame(sync); else setTimeout(sync, 16); } };
+			sync();
+			const observer = new MutationObserver((records) => { if (mutationTouches(records, '[role="dialog"] nav')) schedule(); });
+			observer.observe(document.body, { childList: true, subtree: true });
+			return () => { disposed = true; observer.disconnect(); for (const r of document.querySelectorAll<HTMLElement>(`[${SETTINGS_NAV_ICON_MARKER}]`)) restoreSettingsNavIcon(r); style?.remove(); };
+		}, "archive-manager: settings nav icon");
+	}
+
+	function MoveSubmenu({ surfaceRef, submenuId, pos, workspaces, moving, t, onSelect, onEnter, onLeave }: {
+		surfaceRef: { current: HTMLDivElement | null }; submenuId: string;
+		pos: { top: number; left: number; maxHeight: number; side: "right" | "left" };
+		workspaces: readonly { workspaceId: string; title?: string | null; path?: string | null }[];
+		moving: boolean; t: Translate; onSelect(workspaceId: string, title: string): void; onEnter(): void; onLeave(): void;
+	}) {
+		if (!hasMoveMenuPrimitives()) return null;
+		const rows = workspaces.length === 0 ? h("div", { className: "dsham_moveSubmenuEmpty" }, t("moveSession.noOtherWorkspaces"))
+			: workspaces.map((ws) => {
+				const title = ws.title || ws.path || ws.workspaceId;
+				return h(ui.MenuItemButton, {
+					key: ws.workspaceId, icon: h(ui.IconFolderCloseMedium, { size: 14 }), disabled: moving, onSelect: () => onSelect(ws.workspaceId, title),
+					children: h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 } }, title),
+				});
+			});
+		return h(ui.MenuSurface, {
+			ref: surfaceRef, id: submenuId, className: "dsham_moveSubmenu", role: "menu", "aria-label": t("menu.moveSession"),
+			"data-dsham-move-submenu": "true", "data-dsham-side": pos.side,
+			onPointerDown: (e: { stopPropagation(): void }) => e.stopPropagation(), onMouseDown: (e: { stopPropagation(): void }) => e.stopPropagation(),
+			onMouseEnter: onEnter, onMouseLeave: onLeave, style: { top: pos.top, left: pos.left, maxHeight: pos.maxHeight },
+		} as Parameters<typeof ui.MenuSurface>[0], rows);
+	}
+
+	type SidebarConfirmRequest =
+		| { kind: "delete-session"; sessionId: string; title: string }
+		| { kind: "archive-workspace"; workspaceId: string; title: string; count: number };
+
+	function focusSidebarRow(rowKey: string) {
+		try {
+			const row = document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(rowKey)}"]`);
+			if (!row) return false;
+			if (!row.hasAttribute("tabindex")) { row.setAttribute("tabindex", "-1"); row.addEventListener("blur", () => row.removeAttribute("tabindex"), { once: true }); }
+			if (typeof ui.focusWithoutRing === "function") ui.focusWithoutRing(row); else row.focus();
 			return true;
-		}
-		/** 监听设置弹层导航，语言或 DOM 变化后重新匹配本插件入口。 */
-		function installSettingsNavIcon(ctx: ClientContext) {
-			if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
-			ctx.effect(() => {
-				// 导航图标在设置弹层打开时就要可见，不能依赖归档页自身是否已渲染。
-				const styleId = "dsham-nav-icon-style";
-				let style = document.getElementById(styleId) as HTMLStyleElement | null;
-				if (style === null) {
-					style = document.createElement("style");
-					style.id = styleId;
-					style.textContent = ARCHIVE_NAV_ICON_CSS;
-					(document.head ?? document.documentElement).append(style);
-				} else if (style.textContent !== ARCHIVE_NAV_ICON_CSS) {
-					style.textContent = ARCHIVE_NAV_ICON_CSS;
-				}
-				let disposed = false;
-				let scheduled = false;
-				const sync = () => {
-					scheduled = false;
-					if (disposed) return;
-					const label = ctx.locale.bind(NS)("archives.title");
-					for (const row of document.querySelectorAll<HTMLElement>(SETTINGS_NAV_ROW_SELECTOR)) applySettingsNavIcon(row, label);
-				};
-				const schedule = () => {
-					if (scheduled || disposed) return;
-					scheduled = true;
-					if (typeof requestAnimationFrame === "function") requestAnimationFrame(sync);
-					else setTimeout(sync, 16);
-				};
-				sync();
-				const observer = new MutationObserver((records) => {
-					if (mutationTouches(records, '[role="dialog"] nav')) schedule();
-				});
-				observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-				return () => {
-					disposed = true;
-					observer.disconnect();
-					for (const row of document.querySelectorAll<HTMLElement>(`[${SETTINGS_NAV_ICON_MARKER}]`)) restoreSettingsNavIcon(row);
-					style?.remove();
-				};
-			}, "archive-manager: settings nav icon");
-		}
-		const ARCHIVE_SETTINGS_CSS = [
-			".dsham_settings{container-type:inline-size;min-width:0;box-sizing:border-box;width:100%;padding:0 0 32px;color:var(--dsw-alias-label-primary)}",
-			".dsham_settingsHeader{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;margin:0 0 14px}",
-			".dsham_settingsHeader h2{margin:0;min-width:0;color:var(--dsw-alias-label-primary);font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.35px;overflow-wrap:anywhere}",
-			".dsham_settingsHeader > div{flex:0 1 288px;min-width:0}",
-			".dsham_settingsToolbar{display:grid;gap:8px;margin-bottom:12px;min-width:0}",
-			".dsham_settingsSearch{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-width:0}",
-			".dsham_searchFieldWrap{position:relative;display:flex;align-items:center;min-width:0;width:100%}",
-			".dsham_settingsSearch .dsham_searchField{min-width:0;width:100%;box-sizing:border-box}",
-			".dsham_settingsSearch .dsham_searchField input::placeholder{color:var(--dsw-alias-label-secondary);opacity:1}",
-			".dsham_searchKbd{position:absolute;inset-inline-end:8px;top:50%;transform:translateY(-50%);pointer-events:none;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:4px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1}",
-			".dsham_searchFieldWrap:focus-within .dsham_searchKbd{opacity:0}",
-			".dsham_toolbarQuickActions{display:inline-flex;align-items:center;gap:6px;flex:none}",
-			".dsham_quickPill{min-width:32px;min-height:32px;padding-inline:8px!important;display:inline-flex;align-items:center;justify-content:center}",
-			".dsham_quickPill.is-active{color:#e8b931!important;border-color:#e8b931!important}",
-			".dsham_settingsSearch .dsham_filterToggle{box-sizing:border-box;min-height:32px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}",
-			".dsham_filterCount{min-width:1.5em;padding:0 4px;border-radius:6px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);font-size:11px;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}",
-			".dsham_activeChips{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}",
-			".dsham_activeChip{display:inline-flex;align-items:center;gap:5px;max-width:220px;height:24px;padding:0 8px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;line-height:1;cursor:pointer;font-variant-numeric:tabular-nums;transition:background-color 150ms ease,border-color 150ms ease}",
-			".dsham_activeChip>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-			".dsham_activeChip:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-border-l3)}",
-			".dsham_activeChipClose{color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:1}",
-			".dsham_activeChipReset{border:0;background:transparent;padding:2px 6px;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;cursor:pointer;border-radius:4px}",
-			".dsham_activeChipReset:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}",
-			".dsham_filterPanel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;padding:12px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,10px)}",
-			".dsham_filterPanel[hidden]{display:none}",
-			".dsham_filterField{display:grid;gap:4px;align-content:start;min-width:0}",
-			".dsham_fieldLabel{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:16px}",
-			".dsham_filterActions{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;min-height:26px}",
-			".dsham_favoriteFilter{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;line-height:20px}",
-			".dsham_settingsFilter{display:inline-flex;position:relative;width:100%;min-width:0}",
-			".dsham_filterField .dsham_settingsFilter > span{width:100%;min-width:0}",
-			".dsham_filterField .dsham_menuSelectBtn{display:inline-flex;align-items:center;justify-content:space-between;gap:6px;width:100%;min-width:0;height:32px;padding:0 10px;box-sizing:border-box}",
-			".dsham_filterField .dsham_selectLabel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;text-align:left}",
-			".dsham_filterField .dsham_datePopover{right:0;left:auto}",
-			"@container(max-width:460px){.dsham_settingsHeader{flex-direction:column;align-items:stretch;gap:10px}.dsham_settingsHeader > div{flex:auto}}",
-			"@container(max-width:360px){.dsham_filterPanel{grid-template-columns:minmax(0,1fr)}.dsham_filterField .dsham_datePopover{flex-direction:column;width:100%;min-width:0}.dsham_filterField .dsham_datePresets{width:100%;flex-direction:row;flex-wrap:wrap;border:0;padding:0}.dsham_filterField .dsham_dateCalendar{width:100%}}",
-			".dsham_settingsGroup{margin:0 0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-button-elevated-fill));overflow:hidden;transition:border-color 150ms ease}",
-			".dsham_settingsGroupHeading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px;padding:0 10px;margin:0;user-select:none}",
-			".dsham_settingsGroupTitle{display:flex;align-items:center;gap:8px;min-width:0;margin:0;color:var(--dsw-alias-label-primary);font-size:13px;font-weight:600}",
-			".dsham_settingsGroupTitle svg{flex:none;color:var(--dsw-alias-label-secondary)}",
-			".dsham_settingsCount{flex:none;color:var(--dsw-alias-label-tertiary);font-size:12px;font-variant-numeric:tabular-nums}",
-			".dsham_settingsList{display:grid;overflow:hidden;border:0;border-top:1px solid var(--dsw-alias-border-l2);border-radius:0;background:transparent}",
-			".dsham_settingsList[hidden]{display:none!important;border:0!important}",
-			".dsham_settingsRow{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:46px;padding:4px 10px;border-bottom:1px solid var(--dsw-alias-border-l2);transition:background-color 120ms ease}",
-			".dsham_settingsRow:last-child{border-bottom:0}",
-			".dsham_rowBlock{display:grid;min-width:0}.dsham_rowBlock:not(:last-child)>.dsham_settingsRow:last-child{border-bottom:1px solid var(--dsw-alias-border-l2)}",
-			".dsham_rowCheck{display:grid;place-items:center;align-self:stretch;cursor:pointer}",
-			".dsham_rowAction{min-height:30px;padding-inline:9px;white-space:nowrap}",
-			"@media(pointer:coarse){.dsham_rowAction{min-height:40px}}",
-			".dsham_settingsContent{min-width:0;flex:1}",
-			".dsham_settingsMeta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:2px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:16px;font-variant-numeric:tabular-nums}",
-			".dsham_hitBadge{display:inline-flex;align-items:center;padding:0 6px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-state-business-primary);font-size:11px;font-weight:500;line-height:16px;font-variant-numeric:tabular-nums}",
-			".dsham_settingsActions{display:flex;align-items:center;gap:4px;flex:none}",
-			".dsham_settingsEmpty{display:grid;justify-items:center;gap:10px;padding:32px 12px;color:var(--dsw-alias-label-secondary);text-align:center}",
-			".dsham_emptyText{margin:0;font-size:13px;line-height:20px}",
-			".dsham_emptyActions{display:flex;align-items:center;justify-content:center}",
-			".dsham_previewModalFooterBar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;flex-wrap:wrap}",
-			".dsham_previewSessionNav{display:inline-flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}",
-			".dsham_previewSessionPos{font-size:12px;color:var(--dsw-alias-label-secondary);padding:0 4px}",
-			".dsham_previewModalPrimaryBtns{display:inline-flex;align-items:center;gap:8px;margin-inline-start:auto}",
-			".dsham_toastFallback{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:1300;padding:8px 16px;border-radius:var(--dsw-radius-sm,8px);border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2,Canvas);color:var(--dsw-alias-label-primary);font-size:13px;box-shadow:var(--dsw-elevation-prominent,0 8px 24px rgba(0,0,0,.28))}",
-			".dsham_toastFallback[data-tone=danger]{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}",
-			".dsham_settingsError{margin-top:10px;color:var(--dsw-alias-state-error-primary);font-size:12px;white-space:pre-line}",
-			"@container(max-width:520px){.dsham_settingsHeader{margin-bottom:16px}.dsham_settingsGroup{margin-bottom:10px}.dsham_settingsRow{padding:4px 8px}.dsham_settingsActions{gap:2px}}"
-		].join("");
-		const ARCHIVE_SETTINGS_BATCH_CSS = ".dsham_settingsTitleLink{display:block;max-width:100%;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;font-weight:600;line-height:20px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}.dsham_settingsTitleLink:hover:not(:disabled){text-decoration:underline;text-underline-offset:3px}.dsham_settingsTitleLink:disabled{cursor:default;opacity:.6}.dsham_groupToggle{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:4px 0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}.dsham_groupToggle span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dsham_settingsRow:hover{background:var(--dsw-alias-interactive-bg-hover)}.dsham_settingsRow[data-selected=true]{background:var(--dsw-alias-interactive-bg-hover)}.dsham_settingsTitleLink:focus-visible,.dsham_groupToggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#3b82f6);outline-offset:2px}@container(max-width:400px){.dsham_settingsRow{gap:6px;padding:4px 6px}.dsham_settingsActions{gap:1px}}.dsham_settingsGroupMeta{display:flex;align-items:center;gap:8px;flex:none;flex-wrap:wrap}.dsham_settingsStatus{margin-top:10px;color:var(--dsw-alias-label-secondary);font-size:12px}.dsham_checkbox{flex:none;box-sizing:border-box;width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}.dsham_checkbox:focus-visible{outline:var(--dsw-focus-ring-width,1px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}.dsham_checkbox:disabled{opacity:.5;cursor:default}button.dsham_favoriteOn{color:#e8b931}button.dsham_favoriteOn:not(:disabled):hover{color:#e8b931!important;border-color:#e8b931!important}";
-		const ARCHIVE_SETTINGS_SELECTION_CSS = ".dsham_settingsSelection{margin:-8px 0 16px;padding:4px 0 12px;border-bottom:1px solid var(--dsw-alias-border-l2)}.dsham_settingsSelectionMain{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;min-height:36px}.dsham_settingsSelectionSummary{display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-width:0;max-width:100%}.dsham_settingsSelectionToggle{display:inline-flex;flex:none;white-space:nowrap;align-items:center;gap:12px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;cursor:pointer}.dsham_settingsSelectionActions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;max-width:100%;margin-left:auto}.dsham_settingsSelectionScope{margin:8px 0 0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:20px;overflow-wrap:anywhere}";
-		/** 设置页筛选使用宿主官方原语 Menu 规范封装，彻底摆脱 Ant Design 下拉的虚拟列表和样式限制。 */
-		function ArchiveFilterSelect({ id, value, options, onChange, disabled = false, "aria-label": ariaLabel }: { id: string; value: string; options: { value: string; label: string }[]; onChange(value: string): void; disabled?: boolean; "aria-label": string }) {
-			const [open, setOpen] = react.useState(false);
+		} catch { return false; }
+	}
 
-			const items = react.useMemo(() => {
-				return options.map((opt) => ({
-					id: opt.value,
-					label: opt.label
-				}));
-			}, [options]);
+	function applyWorkspaceBrowser(ctx: ClientContext) {
+		ctx.effect(() => ctx.locale.register(NS, { zh, en }), "dsh-archive-manager: dictionaries");
+		const archiveViewState = {};
+		let archiveNavigation: ReturnType<typeof allowArchivedNavigation> | undefined;
+		ctx.effect(() => {
+			archiveNavigation = allowArchivedNavigation(ctx.get("uiWorkspace"), ctx.sessions, ctx.workspaces, {
+				onOpened: () => ctx.get("layout")?.selectPanel(null), beginNavigation: () => ctx.get("layout")?.beginNavigation?.(),
+			});
+			return () => archiveNavigation?.dispose();
+		}, "archive-manager: explicit archived navigation");
 
-			const current = options.find((opt) => opt.value === value);
-			const currentText = current?.label ?? ariaLabel;
+		const openConversation = (id: string) => { if (!archiveNavigation) throw new ArchiveNavigationError("navigationUnavailable"); return archiveNavigation.open(id); };
+		const focusSessionWorkspace = async () => { ctx.get("layout")?.beginNavigation?.(); };
 
-			return (0, react_jsx_runtime.jsx)("div", {
-				id,
-				className: "dsham_settingsFilter",
-				children: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Menu, {
-					open,
-					onClose: () => setOpen(false),
-					onSelect: (selectedId: string) => {
-						if (!disabled) onChange(selectedId);
-						setOpen(false);
-					},
-					selectedId: value,
-					align: "start",
-					portal: true,
-					dense: true,
-					listClassName: "dsham_selectDropdown",
-					anchor: (0, react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-						variant: "outline",
-						size: "sm",
-						"aria-haspopup": "menu",
-						"aria-label": `${ariaLabel} · ${currentText}`,
-						"aria-expanded": open,
-						disabled,
-						title: currentText,
-						className: "dsham_menuSelectBtn" + (open ? " is-open" : ""),
-						onClick: () => {
-							if (!disabled) setOpen((prev) => !prev);
-						},
-						children: [
-							(0, react_jsx_runtime.jsx)("span", { className: "dsham_selectLabel", children: currentText }),
-							(0, react_jsx_runtime.jsx)("svg", {
-								viewBox: "0 0 16 16",
-								width: 12,
-								height: 12,
-								fill: "none",
-								stroke: "currentColor",
-								strokeWidth: 1.8,
-								strokeLinecap: "round",
-								strokeLinejoin: "round",
-								style: { marginLeft: 4, transition: "transform 150ms ease", transform: open ? "rotate(180deg)" : "none", flex: "none" },
-								children: (0, react_jsx_runtime.jsx)("path", { d: "m4 6 4 4 4-4" })
-							})
-						]
-					}),
-					items: items as unknown as { id: string; label: ReactNode }[]
-				})
-			});
-		}
-		/** 选择摘要与动作分组显示；跨筛选范围单独提示，避免被紧凑布局隐藏。 */
-		function ArchiveSelectionToolbar({ selectedCount, hiddenCount, allVisibleSelected, selectedVisibleCount, visibleCount, busy, t, onToggle, onClear, onRestore, onDelete, onArchive }: { selectedCount: number; hiddenCount: number; allVisibleSelected: boolean; selectedVisibleCount: number; visibleCount: number; busy: boolean; t: Translate; onToggle(value: boolean): void; onClear(): void; onRestore?: () => void; onDelete?: () => void; onArchive?: () => void }) {
-			const hasSelection = selectedCount > 0;
-			return (0, react_jsx_runtime.jsxs)("div", {
-				className: "dsham_settingsSelection",
-				children: [(0, react_jsx_runtime.jsxs)("div", {
-					className: "dsham_settingsSelectionMain",
-					children: [(0, react_jsx_runtime.jsxs)("div", {
-						className: "dsham_settingsSelectionSummary",
-						children: [(0, react_jsx_runtime.jsxs)("label", {
-							className: "dsham_settingsSelectionToggle",
-							title: t("archives.selectAllFiltered"),
-							children: [(0, react_jsx_runtime.jsx)(ArchiveSelectionCheckbox, {
-								checked: allVisibleSelected, indeterminate: selectedVisibleCount > 0 && !allVisibleSelected,
-								disabled: busy || visibleCount === 0, label: t("archives.selectAllFiltered"),
-								onChange: (event) => onToggle(event.target.checked)
-							}), (0, react_jsx_runtime.jsx)("span", { "aria-live": "polite", children: hasSelection ? t("archives.selectedCount", { n: selectedCount }) : t("archives.selectAllFiltered") })]
-						}), hasSelection && settingsButton({ disabled: busy, "aria-label": t("archives.clearSelection"), onClick: onClear, children: t("archives.clearSelectionShort") })]
-					}), hasSelection && (0, react_jsx_runtime.jsxs)("div", {
-						className: "dsham_settingsSelectionActions",
-						children: onArchive ? [settingsButton({ disabled: busy, onClick: onArchive, children: t("archives.archiveSelected") })] : [settingsButton({ disabled: busy, "aria-label": t("archives.restoreSelected"), onClick: onRestore, children: t("archives.restore") }), settingsButton({ disabled: busy, className: "dsham_btnDanger", "aria-label": t("archives.deleteSelected"), onClick: onDelete, children: t("archives.deleteSelectionShort") })]
-					})]
-				}), hiddenCount > 0 && (0, react_jsx_runtime.jsx)("p", { className: "dsham_settingsSelectionScope", role: "status", children: t("archives.selectionHiddenHint", { hidden: hiddenCount }) })]
-			});
-		}
-		function ArchiveSelectionCheckbox({ checked, indeterminate = false, disabled = false, label, onChange }: { checked: boolean; indeterminate?: boolean; disabled?: boolean; label: string; onChange: (event: { target: { checked: boolean } }) => void }) {
-			return (0, react_jsx_runtime.jsx)(SelectionCheckbox, { checked, indeterminate, disabled, label, onChange });
-		}
-		function moreIcon() {
-			return (0, react_jsx_runtime.jsx)("svg", {
-				viewBox: "0 0 16 16",
-				width: 16,
-				height: 16,
-				"aria-hidden": true,
-				focusable: "false",
-				children: [3.5, 8, 12.5].map((cx) => (0, react_jsx_runtime.jsx)("circle", { cx, cy: 8, r: 1.15, fill: "none", stroke: "currentColor", strokeWidth: 1.5 }, cx))
-			});
-		}
-		/** 会话行上的更多操作，弹出层用宿主 Menu。 */
-		function ArchivedSessionMenu({ busy, title, t, onPreview, onRestoreOpen, onCopyMarkdown, onExportMarkdown, onDelete, onCopyId }: { busy: boolean; title: string; t: Translate; onPreview?: () => void; onRestoreOpen?: () => void; onCopyMarkdown?: () => void; onExportMarkdown?: () => void; onDelete?: () => void; onCopyId?: () => void }) {
-			const [open, setOpen] = (0, react.useState)(false);
-			const choose = (id: string) => {
-				if (busy) return;
-				setOpen(false);
-				if (id === "copyId") return onCopyId?.();
-				if (id === "preview") return onPreview?.();
-				if (id === "copyMd") return onCopyMarkdown?.();
-				if (id === "exportMd") return onExportMarkdown?.();
-				if (id === "restoreOpen") return onRestoreOpen?.();
-				if (id === "delete") onDelete?.();
-			};
-			const downloadIcon = (0, react_jsx_runtime.jsxs)("svg", {
-				viewBox: "0 0 16 16", width: 16, height: 16, fill: "none", stroke: "currentColor", strokeWidth: 1.35, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true,
-				children: [(0, react_jsx_runtime.jsx)("path", { d: "M8 2.5v7.5" }), (0, react_jsx_runtime.jsx)("path", { d: "M5 7.5L8 10.5l3-3" }), (0, react_jsx_runtime.jsx)("path", { d: "M3 13h10" })]
-			});
-			const items = [
-				...onPreview ? [{ id: "preview", label: t("discovery.preview"), icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconBrowseOutlineMedium, { size: 16 }), danger: false }] : [],
-				...onRestoreOpen ? [{ id: "restoreOpen", label: t("archives.restoreOpen"), icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconUnarchiveOutlineMedium, { size: 16 }), danger: false }] : [],
-				...onCopyMarkdown ? [{ id: "copyMd", label: t("discovery.copyMarkdown"), icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconCopyOutlineMedium, { size: 16 }), danger: false }] : [],
-				...onExportMarkdown ? [{ id: "exportMd", label: t("discovery.exportMarkdown"), icon: downloadIcon, danger: false }] : [],
-				...onCopyId ? [{ id: "copyId", label: t("details.copyId"), icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconCopyOutlineMedium, { size: 16 }), danger: false }] : [],
-				...onDelete ? [{ id: "delete", label: t("menu.deleteSession"), icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconTrashOutlineMedium, { size: 16 }), danger: true }] : []
-			];
-			return (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Menu, {
-				open: !busy && open, align: "end", portal: true, dense: true, items, onSelect: choose, onClose: () => setOpen(false),
-				anchor: settingsButton({ variant: "outline", className: "dsham_iconAction", disabled: busy, title: t("archives.moreActions"), "aria-label": t("archives.moreActions") + t("common.separator") + title, "aria-haspopup": "menu", "aria-expanded": open && !busy, icon: moreIcon(), onClick: () => { if (!busy) setOpen((value) => !value); } })
-			});
-		}
-		/** 项目标题右侧的批量菜单，向左展开，归档项保持危险色。 */
-		function ArchivedGroupActions({ group, busy, onArchive, onRestore, onDelete, t }: { group: ArchivedGroup; busy: boolean; onArchive?: () => void; onRestore?: () => void; onDelete?: () => void; t: Translate }) {
-			const ungrouped = group.key === ARCHIVE_UNGROUPED_KEY;
-			const items = onArchive ? [{
-				id: "archive",
-				label: t(ungrouped ? "archives.archiveUngrouped" : "archives.archiveProject"),
-				icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconArchiveOutlineMedium, { size: 16 }),
-				danger: true
-			}] : [{
-				id: "restore",
-				label: t(ungrouped ? "archives.restoreUngrouped" : "archives.restoreProject"),
-				icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconUnarchiveOutlineMedium, { size: 16 }),
-				danger: false
-			}, {
-				id: "delete",
-				label: t(ungrouped ? "archives.deleteUngrouped" : "archives.deleteProject"),
-				icon: (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconTrashOutlineMedium, { size: 16 }),
-				danger: true
-			}];
-			const [open, setOpen] = (0, react.useState)(false);
-			const menuLabel = t(ungrouped ? "archives.ungroupedActions" : "archives.projectActions", { name: group.title });
-			const choose = (id: string) => {
-				if (busy) return;
-				if (id === "archive") onArchive?.();
-				else if (id === "restore") onRestore?.();
-				else if (id === "delete") onDelete?.();
-			};
-			return (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Menu, {
-				open: !busy && open, align: "end", portal: true, dense: true, items, onSelect: (id: string) => { setOpen(false); choose(id); }, onClose: () => setOpen(false),
-				anchor: settingsButton({
-					variant: "outline", className: "dsham_iconAction", disabled: busy, "aria-label": menuLabel, "aria-haspopup": "menu", "aria-expanded": open && !busy,
-					icon: moreIcon(), onClick: () => { if (!busy) setOpen((value) => !value); }
-				})
-			});
-		}
-		/** 设置页“未分组”桶的稳定 key（workspaceId 均为非空 uuid，不会冲突）。 */
-		const ARCHIVE_UNGROUPED_KEY = "__ungrouped__";
-		function archivedBatchTargetForGroup(groupKey: string): BatchTarget {
-			return groupKey === ARCHIVE_UNGROUPED_KEY ? { scope: "ungrouped" } : { scope: "workspace", workspaceId: groupKey };
-		}
-		/** 客户端按当前快照派生批量目标。删除仍由宿主按持久集合解析；恢复已在客户端串行执行。 */
-		function deriveArchivedBatchIds(archivedSessionIds: readonly string[], items: readonly ClientWorkspace[], target: BatchTarget) {
-			const ids = [...new Set(archivedSessionIds ?? [])];
-			if (target.scope === "all") return ids;
-			if (target.scope === "sessions") {
-				const selected = new Set(target.sessionIds ?? []);
-				return ids.filter((id) => selected.has(id));
+		const refreshCacheLists = async () => {
+			if (typeof ctx.sessions.refresh !== "function") throw new Error("Official session list refresh is unavailable");
+			const outcome = await ctx.sessions.refresh();
+			const s = ctx.sessions as unknown as { manager?: { listState?: string; listError?: unknown }; listState?: string; listError?: unknown; list?: { getSnapshot?: () => { state?: string; error?: unknown } } };
+			if (s.manager?.listState === "error" && s.manager.listError) throw new Error(errorMessage(s.manager.listError));
+			if (s.listState === "error" && s.listError) throw new Error(errorMessage(s.listError));
+			const snap = s.list?.getSnapshot?.();
+			if (snap?.state === "error" && snap.error) throw new Error(errorMessage(snap.error));
+			if (outcome && typeof outcome === "object" && "ok" in outcome && (outcome as { ok: boolean }).ok === false) {
+				throw new Error(errorMessage((outcome as { error?: unknown }).error ?? "Session list refresh failed"));
 			}
-			if (target.scope === "workspace") {
-				const accounted = new Set(items.find((workspace) => workspace.workspaceId === target.workspaceId)?.sessionIds ?? []);
-				return ids.filter((id) => accounted.has(id));
-			}
-			const accounted = new Set(items.flatMap((workspace) => workspace.sessionIds));
-			return ids.filter((id) => !accounted.has(id));
-		}
-		/** 当前筛选结果中的可选会话；按列表显示顺序去重。 */
-		function archivedSessionIdsInGroups(groups: readonly ArchivedGroup[]) {
-			return [...new Set(groups.flatMap((group) => group.sessions.map((session) => session.id)))];
-		}
-		/** 只保留仍属于权威归档集合的选中项，避免对已变化的列表执行旧操作。 */
-		function pruneArchivedSelection(selectedSessionIds: readonly string[], archivedSessionIds: readonly string[]) {
-			const archived = new Set(archivedSessionIds);
-			return [...new Set(selectedSessionIds)].filter((id) => archived.has(id));
-		}
-		/** 向当前选择中加入或移除一组可见会话，供“全选筛选结果”复用。 */
-		function toggleArchivedSelection(selectedSessionIds: readonly string[], sessionIds: readonly string[], checked: boolean) {
-			const selected = new Set(selectedSessionIds);
-			for (const sessionId of sessionIds) {
-				if (checked) selected.add(sessionId);
-				else selected.delete(sessionId);
-			}
-			return [...selected];
-		}
-		/** 把批量删除结果转换为准确区分“已删除”与“陈旧标记已清理”的反馈。 */
-		function archivedDeleteFeedback(result: DeletedBatch, t: Translate) {
-			const deleted = result.deletedSessionIds.length;
-			const skipped = result.skippedSessionIds.length;
-			if (result.failures.length > 0) return {
-				kind: "error",
-				message: t("archives.deletePartial", { deleted, skipped, failed: result.failures.length, detail: result.failures[0].message })
-			};
-			if (skipped > 0 && deleted > 0) return {
-				kind: "notice",
-				message: t("archives.deleteSuccessWithSkipped", { deleted, skipped })
-			};
-			if (skipped > 0) return {
-				kind: "notice",
-				message: t("archives.deleteSkipped", { n: skipped })
-			};
-			return { kind: "notice", message: t("archives.deleteSuccess", { n: deleted }) };
-		}
-		/** 普通非空用户会话可归档；子代理与空占位会话不进入整理列表。 */
-		function unarchivedSessionIds(byId: Record<string, ClientSession>, archivedSessionIds: readonly string[]) {
-			const archived = new Set(archivedSessionIds);
-			return Object.values(byId).filter((session) => session.origin !== "subagent" && !session.blank && !archived.has(session.id)).map((session) => session.id);
-		}
-		/**
-		* 设置页归档分组派生：按工作区分组，组 key 用 workspaceId（上游允许
-		* 不同路径的工作区同名，title 不能作 React key / 筛选 value），未归入
-		* 任何工作区的归档会话进“未分组”桶；隐藏 subagent（其删除由服务端级联）。
-		* @param byId - 会话摘要表（缺失摘要的归档会话不进列表）。
-		* @param items - 工作区列表（Host 顺序，含唯一 workspaceId）。
-		* @param archivedSessionIds - 注册表全局归档集合。
-		* @param ungroupedLabel - “未分组”显示文案。
-		* @returns 分组数组（仅含有会话的组），每项含 key / title / sessions。
-		*/
-		function deriveArchivedGroups(byId: Record<string, ClientSession>, items: readonly ClientWorkspace[], archivedSessionIds: readonly string[], ungroupedLabel: string) {
-			const byWorkspace: ArchivedGroup[] = items.map((workspace) => ({
-				key: workspace.workspaceId,
-				title: workspace.title,
-				ids: new Set(workspace.sessionIds),
-				sessions: []
-			}));
-			const ungrouped: ClientSession[] = [];
-			for (const id of archivedSessionIds) {
-				const session = byId[id];
-				if (session === void 0 || session.origin === "subagent") continue;
-				const group = byWorkspace.find((workspace) => workspace.ids?.has(id));
-				(group === void 0 ? ungrouped : group.sessions).push(session);
-			}
-			const result = byWorkspace.filter((group) => group.sessions.length > 0);
-			if (ungrouped.length > 0) result.push({ key: ARCHIVE_UNGROUPED_KEY, title: ungroupedLabel, sessions: ungrouped });
-			return result;
-		}
-		/**
-		* 归档设置页排序：时间排序同时按每组首条会话排列项目，字母排序则
-		* 同时排列项目名和组内标题；所有输入均复制后排序，不改写 store 快照。
-		*/
-		function sortArchivedGroups(groups: readonly ArchivedGroup[], sortBy: string, createdAtById: Record<string, number>, t: Translate, archivedSessionIds: readonly string[] = []) {
-			const compareText = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare;
-			const archiveIndexMap = new Map<string, number>();
-			if (sortBy === "archived" && Array.isArray(archivedSessionIds)) {
-				for (let i = 0; i < archivedSessionIds.length; i++) {
-					archiveIndexMap.set(archivedSessionIds[i], i);
-				}
-			}
-			const timestampOf = (session: ClientSession) => {
-				const value = sortBy === "created" ? createdAtById[session.id] ?? session.createdAt : session.updatedAt;
-				const timestamp = typeof value === "string" ? Date.parse(value) : value;
-				return typeof timestamp === "number" && Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY;
-			};
-			const compareSessions = (left: ClientSession, right: ClientSession) => {
-				if (sortBy === "archived") {
-					const leftOrder = archiveIndexMap.get(left.id) ?? -1;
-					const rightOrder = archiveIndexMap.get(right.id) ?? -1;
-					const difference = rightOrder - leftOrder;
-					if (difference !== 0) return difference;
-				}
-				if (sortBy !== "alphabetical") {
-					const byTime = timestampOf(right) - timestampOf(left);
-					if (byTime) return byTime;
-				}
-				return compareText(displayTitle(left, t), displayTitle(right, t)) || compareText(left.id, right.id);
-			};
-			const result = groups.map((group) => ({ ...group, sessions: [...group.sessions].sort(compareSessions) }));
-			return result.sort((left, right) => {
-				if (sortBy === "archived") {
-					const leftTop = left.sessions[0]?.id;
-					const rightTop = right.sessions[0]?.id;
-					const leftOrder = leftTop !== undefined ? (archiveIndexMap.get(leftTop) ?? -1) : -1;
-					const rightOrder = rightTop !== undefined ? (archiveIndexMap.get(rightTop) ?? -1) : -1;
-					const difference = rightOrder - leftOrder;
-					if (difference !== 0) return difference;
-				}
-				if (sortBy !== "alphabetical") {
-					const byTime = timestampOf(right.sessions[0]) - timestampOf(left.sessions[0]);
-					if (byTime) return byTime;
-				}
-				return compareText(left.title, right.title) || compareText(left.key, right.key);
-			});
-		}
-
-		const zh = {
-			...organizerZh, ...discoveryZh,
-            "locale.language": "zh", "service.unavailable": "服务尚未就绪，请重试",
-            "common.close": "关闭",
-            "entry.location.title": "入口展示位置",
-            "entry.location.desc": "选择归档管理入口的展示位置（至少保留一处，防止无法打开面板）。",
-            "entry.location.both": "两边显示",
-            "entry.location.sidebar": "仅侧边栏",
-            "entry.location.settings": "仅设置",
-            "entry.location.saveFailed": "保存入口设置失败，请检查网络或重启宿主进程",
-            "sidebar.favoriteStar.title": "侧栏收藏星标",
-			"sidebar.favoriteStar.desc": "选择侧栏会话收藏星标的展示模式。隐藏后仍可通过右键菜单收藏和筛选。",
-			"sidebar.favoriteStar.all": "全部显示",
-			"sidebar.favoriteStar.favorites": "仅已收藏",
-			"sidebar.favoriteStar.none": "完全隐藏",
-			"archives.archiveProject": "归档该项目的全部聊天",
-			"archives.archiveUngrouped": "归档全部未分组聊天",
-			"archives.archiveProjectDesc": "将“{name}”中全部 {n} 条未归档会话归档，不受当前搜索筛选影响。之后可在“已归档”中恢复。",
-			"archives.archiveUngroupedDesc": "将全部 {n} 条未分组的未归档会话归档，不受当前搜索筛选影响。之后可在“已归档”中恢复。",
-
-			"archives.tab.archived": "已归档",
-			"archives.tab.unarchived": "未归档",
-			"archives.searchUnarchived": "搜索未归档聊天",
-			"archives.emptyUnarchived": "暂无未归档会话。",
-			"archives.archiveSelected": "归档",
-			"archives.openSession": "打开",
-			"archives.moreActions": "更多操作",
-			"archives.archiveSelectedDesc": "将选中的会话归档，包含当前筛选隐藏的已选项。之后可在“已归档”中查看和恢复。",
-			"archives.archiveSuccess": "已归档 {n} 条会话。",
-			"archives.archiveBatchFailed": "批量归档失败：{detail}",
-
-			"archives.navigationUnavailable": "当前宿主无法保持归档对话，请使用“恢复并打开”。",
-			"archives.sessionNotRetained": "宿主未保留目标会话，请重新打开或恢复后再试。",
-			"archives.restoreOpen": "恢复打开",
-			"archives.selectedCount": "已选 {n} 条",
-			"archives.selectionHiddenHint": "含当前未显示的 {hidden} 条，也将参与操作",
-			"archives.clearSelectionShort": "清空",
-			"archives.restore": "恢复",
-			"archives.archiveTitle": "归档 {n} 个聊天？",
-			"archives.deleteSelectionShort": "删除",
-			"archives.clearSelection": "清空选择",
-
-			"group.ungrouped": "未分组",
-			"session.new": "新会话",
-			"menu.deleteSession": "删除会话",
-			"archived.badge": "归档会话",
-			"archives.title": "个人归档",
-			"archives.description": "管理已归档会话，或选择未归档会话进行批量归档。",
-			"archives.viewProject": "GitHub",
-			"archives.feedback": "上游问题",
-			"archives.empty": "暂无已归档会话",
-			"archives.emptyFiltered": "没有符合筛选条件的聊天",
-			"archives.searchPlaceholder": "搜索已归档聊天",
-			"archives.filters": "筛选",
-			"archives.sortLabel": "排序方式",
-			"archives.viewOptions": "视图选项",
-			"archives.sortArchived": "最近归档",
-			"archives.sortUpdated": "更新时间",
-			"archives.sortCreated": "创建时间",
-			"archives.sortAlphabetical": "按字母顺序",
-			"archives.projectFilter": "按项目筛选",
-			"archives.allProjects": "所有项目",
-			"discovery.timeRange": "时间范围",
-			"organizer.allChats": "全部聊天",
-			"archives.sessionCount": "{n} 个聊天",
-			"archives.selectAllFiltered": "全选当前筛选结果",
-			"archives.selectSession": "选择会话“{name}”",
-			"archives.restoreSelected": "恢复所选",
-			"archives.deleteSelected": "删除所选",
-			"archives.timestamp": "{date}，{time}",
-			"archives.restoreProject": "恢复项目全部聊天",
-			"archives.restoreUngrouped": "全部恢复",
-			"archives.deleteProject": "删除项目全部聊天",
-			"archives.deleteUngrouped": "全部删除",
-			"archives.projectActions": "项目“{name}”的归档操作",
-			"archives.ungroupedActions": "未分组聊天的归档操作",
-			"archives.restoreSuccess": "已恢复 {n} 个已归档聊天。",
-			"archives.restoreBatchFailed": "批量恢复失败：{detail}",
-			"archives.deleteSelectedTitle": "删除所选已归档聊天",
-			"archives.deleteSelectedDesc": "将永久删除所选的 {n} 个已归档聊天及其子代理（含正在运行的）和记录。其他聊天不会受影响，此操作不可恢复。",
-			"archives.deleteSelectedConfirm": "删除所选聊天",
-			"archives.deleteProjectTitle": "删除“{name}”中的已归档聊天",
-			"archives.deleteProjectDesc": "将永久删除“{name}”中的 {n} 个已归档聊天及其子代理和记录。项目目录和未归档聊天不会受影响，此操作不可恢复。",
-			"archives.deleteProjectConfirm": "删除项目全部聊天",
-			"archives.deleteUngroupedTitle": "删除未分组的已归档聊天",
-			"archives.deleteUngroupedDesc": "将永久删除未分组中的 {n} 个已归档聊天及其子代理和记录。其他项目和未归档聊天不会受影响，此操作不可恢复。",
-			"archives.deleteUngroupedConfirm": "删除未分组的全部聊天",
-			"archives.deleteBatchPending": "正在删除已归档聊天…",
-			"archives.deleteSuccess": "已删除 {n} 个已归档聊天。",
-			"archives.deleteSuccessWithSkipped": "已删除 {deleted} 个已归档聊天；另清理 {skipped} 个已不存在会话的归档记录。",
-			"archives.deleteSkipped": "已清理 {n} 个已不存在会话的归档记录。",
-			"archives.deletePartial": "已删除 {deleted} 个聊天，清理 {skipped} 个已不存在会话的归档记录；{failed} 个删除失败：{detail}",
-			"archives.unarchiveUnknown": "会话已不存在，无法取消归档。",
-			"archives.unarchiveFailed": "取消归档失败：{detail}",
-			"archives.archiveUnknown": "会话已不存在，无法归档。",
-			"archives.archiveFailed": "归档失败：{detail}",
-			"archives.archiveActive": "会话仍在运行（{kinds}）。",
-			"archiveActive.title": "停止并归档",
-			"archiveActive.desc": "“{name}”仍有正在进行的工作：{kinds}。归档前会停止这些工作。",
-			"archiveActive.confirm": "停止并归档",
-			"archives.forkFailed": "分叉会话失败：{detail}",
-			"deleteSession.title": "删除会话",
-			"deleteSession.confirmTitle": "删除会话？",
-			"deleteSession.desc": "将永久删除会话“{name}”及其子代理（含正在运行的）和全部记录（对话内容、统计、缓存），此操作不可恢复。",
-			"deleteSession.pending": "正在删除会话…",
-			"deleteSession.unknown": "会话已不存在或已被删除。",
-			"deleteSession.failed": "删除会话失败：{detail}",
-			"menu.archiveWorkspace": "归档工作区",
-			"menu.copyWorkspacePath": "复制目录",
-			"menu.openInExplorer": "打开目录",
-			"menu.moveSession": "移动到工作区",
-			"moveSession.noOtherWorkspaces": "暂无可移动的其他工作区",
-			"moveSession.success": "会话已成功移动到“{name}”",
-			"archiveWorkspace.title": "归档 {n} 个会话？",
-			"archiveWorkspace.desc": "这会将“{name}”中的会话归档。之后可以在“设置 → 归档会话”中找到它们。",
-			"archiveWorkspace.confirm": "全部归档",
-			"archiveWorkspace.pending": "正在归档会话…",
-			"archives.collapseAll": "全部收起",
-			"archives.expandAll": "全部展开",
-			"date.ymd": "{y}年{m}月{d}日",
 		};
-		/** English dictionary, checked complete against the zh key set. */
-		const en = {
-			...organizerEn, ...discoveryEn,
-            "locale.language": "en", "service.unavailable": "The service is not ready. Please retry.",
-            "common.close": "Close",
-            "entry.location.title": "Entry placement",
-            "entry.location.desc": "Choose where to show the entry (at least one is retained to avoid losing access).",
-            "entry.location.both": "Both",
-            "entry.location.sidebar": "Sidebar only",
-            "entry.location.settings": "Settings only",
-            "entry.location.saveFailed": "Failed to save entry location. Please check your network or restart the host.",
-            "sidebar.favoriteStar.title": "Sidebar favorite star",
-			"sidebar.favoriteStar.desc": "Choose how favorite stars are displayed on sidebar session rows. When hidden, stars can still be toggled via context menu.",
-			"sidebar.favoriteStar.all": "Show all",
-			"sidebar.favoriteStar.favorites": "Favorites only",
-			"sidebar.favoriteStar.none": "Hide all",
-			"archives.moreActions": "More actions",
-			"archives.archiveProject": "Archive all chats in this project",
-			"archives.archiveUngrouped": "Archive all ungrouped chats",
-			"archives.archiveProjectDesc": "Archive all {n} unarchived sessions in “{name}”, regardless of the current search filter. You can restore them in Archived.",
-			"archives.archiveUngroupedDesc": "Archive all {n} ungrouped, unarchived sessions, regardless of the current search filter. You can restore them in Archived.",
-
-			"archives.tab.archived": "Archived",
-			"archives.tab.unarchived": "Unarchived",
-			"archives.searchUnarchived": "Search unarchived chats",
-			"archives.emptyUnarchived": "No unarchived sessions.",
-			"archives.archiveSelected": "Archive",
-			"archives.openSession": "Open session",
-			"archives.archiveSelectedDesc": "Archive the selected sessions, including selections hidden by the current filter. You can view and restore them in Archived.",
-			"archives.archiveSuccess": "Archived {n} sessions.",
-			"archives.archiveBatchFailed": "Batch archive failed: {detail}",
-
-			"archives.navigationUnavailable": "This host cannot keep the conversation archived while opening it. Use “Restore and open” instead.",
-			"archives.sessionNotRetained": "The host did not keep the requested conversation open. Try again, or restore it before opening.",
-			"archives.restoreOpen": "Restore and open",
-			"archives.selectedCount": "{n} selected",
-			"archives.selectionHiddenHint": "Includes {hidden} hidden by the current filter; actions apply to them too.",
-			"archives.clearSelectionShort": "Clear",
-			"archives.restore": "Restore",
-			"archives.archiveTitle": "Archive {n} chats?",
-			"archives.deleteSelectionShort": "Delete",
-			"archives.clearSelection": "Clear selection",
-
-			"group.ungrouped": "Ungrouped",
-			"session.new": "New Session",
-			"menu.deleteSession": "Delete session",
-			"archived.badge": "Archived sessions",
-			"archives.title": "Personal archive",
-			"archives.description": "Manage archived sessions or select unarchived sessions to archive in bulk.",
-			"archives.viewProject": "GitHub",
-			"archives.feedback": "Upstream issues",
-			"archives.empty": "No archived sessions.",
-			"archives.emptyFiltered": "No chats match your filters.",
-			"archives.searchPlaceholder": "Search archived chats",
-			"archives.filters": "Filters",
-			"archives.sortLabel": "Sort order",
-			"archives.viewOptions": "View options",
-			"archives.sortArchived": "Recently archived",
-			"archives.sortUpdated": "Last updated",
-			"archives.sortCreated": "Created",
-			"archives.sortAlphabetical": "Alphabetical",
-			"archives.projectFilter": "Filter by project",
-			"archives.allProjects": "All projects",
-			"discovery.timeRange": "Date range",
-			"organizer.allChats": "All chats",
-			"archives.sessionCount": "{n} chats",
-			"archives.selectAllFiltered": "Select all results",
-			"archives.selectSession": "Select chat {name}",
-			"archives.restoreSelected": "Restore selected",
-			"archives.deleteSelected": "Delete selected",
-			"archives.timestamp": "{date}, {time}",
-			"archives.restoreProject": "Restore all chats in this project",
-			"archives.restoreUngrouped": "Restore all",
-			"archives.deleteProject": "Delete all chats in this project",
-			"archives.deleteUngrouped": "Delete all",
-			"archives.projectActions": "Archive actions for project {name}",
-			"archives.ungroupedActions": "Archive actions for ungrouped chats",
-			"archives.restoreSuccess": "Restored {n} archived chats.",
-			"archives.restoreBatchFailed": "Could not restore the archived chats: {detail}",
-			"archives.deleteSelectedTitle": "Delete selected archived chats",
-			"archives.deleteSelectedDesc": "This permanently deletes the selected {n} archived chats, their child agents (including any that are still running), and their records. Other chats are not affected. This cannot be undone.",
-			"archives.deleteSelectedConfirm": "Delete selected chats",
-			"archives.deleteProjectTitle": "Delete archived chats in {name}",
-			"archives.deleteProjectDesc": "This permanently deletes the {n} archived chats in {name}, their child agents, and their records. The project directory and unarchived chats are not affected. This cannot be undone.",
-			"archives.deleteProjectConfirm": "Delete all project chats",
-			"archives.deleteUngroupedTitle": "Delete ungrouped archived chats",
-			"archives.deleteUngroupedDesc": "This permanently deletes the {n} ungrouped archived chats, their child agents, and their records. Other projects and unarchived chats are not affected. This cannot be undone.",
-			"archives.deleteUngroupedConfirm": "Delete all ungrouped chats",
-			"archives.deleteBatchPending": "Deleting archived chats…",
-			"archives.deleteSuccess": "Deleted {n} archived chats.",
-			"archives.deleteSuccessWithSkipped": "Deleted {deleted} archived chats and cleared {skipped} stale archive entries for sessions that no longer exist.",
-			"archives.deleteSkipped": "Cleared {n} stale archive entries for sessions that no longer exist.",
-			"archives.deletePartial": "Deleted {deleted} chats and cleared {skipped} stale archive entries; {failed} could not be deleted: {detail}",
-			"archives.unarchiveUnknown": "This session no longer exists, so it cannot be unarchived.",
-			"archives.unarchiveFailed": "Could not unarchive the session: {detail}",
-			"archives.archiveUnknown": "This session no longer exists, so it cannot be archived.",
-			"archives.archiveFailed": "Could not archive the session: {detail}",
-			"archives.archiveActive": "This conversation is still running ({kinds}).",
-			"archiveActive.title": "Stop and archive",
-			"archiveActive.desc": "“{name}” still has work in progress: {kinds}. Archiving stops that work first.",
-			"archiveActive.confirm": "Stop and archive",
-			"archives.forkFailed": "Could not fork the session: {detail}",
-			"deleteSession.title": "Delete session",
-			"deleteSession.confirmTitle": "Delete session?",
-			"deleteSession.desc": "This permanently deletes session “{name}”, its child agents (including any that are still running), and all of its records (conversation, stats, cache). This cannot be undone.",
-			"deleteSession.pending": "Deleting session…",
-			"deleteSession.unknown": "This session no longer exists or was already deleted.",
-			"deleteSession.failed": "Could not delete the session: {detail}",
-			"menu.archiveWorkspace": "Archive workspace",
-			"menu.copyWorkspacePath": "Copy folder path",
-			"menu.openInExplorer": "Open folder",
-			"menu.moveSession": "Move to workspace",
-			"moveSession.noOtherWorkspaces": "No other workspaces available",
-			"moveSession.success": "Session successfully moved to “{name}”",
-			"archiveWorkspace.title": "Archive {n} conversations?",
-			"archiveWorkspace.desc": "This archives all conversations in “{name}”. You can find them later in Archived sessions.",
-			"archiveWorkspace.confirm": "Archive all",
-			"archiveWorkspace.pending": "Archiving conversations…",
-			"archives.collapseAll": "Collapse all",
-			"archives.expandAll": "Expand all",
-			"date.ymd": "{y}-{m}-{d}",
-		};
-		const ru = {
-			...organizerRu, ...discoveryRu,
-            "locale.language": "ru", "service.unavailable": "Сервис ещё не готов. Повторите.",
-            "common.close": "Закрыть",
-            "entry.location.title": "Расположение пункта",
-            "entry.location.desc": "Выберите, где отображать пункт входа (хотя бы один остается активным).",
-            "entry.location.both": "Оба места",
-            "entry.location.sidebar": "Только боковая панель",
-            "entry.location.settings": "Только настройки",
-            "entry.location.saveFailed": "Не удалось сохранить расположение пункта. Проверьте сеть или перезапустите хост.",
-            "sidebar.favoriteStar.title": "Звезда избранного в боковой панели",
-			"sidebar.favoriteStar.desc": "Выберите режим отображения звезд избранного в боковой панели. При скрытии действия в меню остаются доступными.",
-			"sidebar.favoriteStar.all": "Показывать все",
-			"sidebar.favoriteStar.favorites": "Только избранные",
-			"sidebar.favoriteStar.none": "Скрыть все",
-			"archives.moreActions": "Дополнительно",
-			"archives.archiveProject": "Заархивировать все чаты этого проекта",
-			"archives.archiveUngrouped": "Заархивировать все несгруппированные чаты",
-			"archives.archiveProjectDesc": "Заархивировать все {n} незаархивированных сессий в «{name}», независимо от текущего фильтра поиска. Их можно восстановить в разделе «Архив».",
-			"archives.archiveUngroupedDesc": "Заархивировать все {n} несгруппированных незаархивированных сессий, независимо от текущего фильтра поиска. Их можно восстановить в разделе «Архив».",
-
-			"archives.tab.archived": "Архив",
-			"archives.tab.unarchived": "Незаархивированные",
-			"archives.searchUnarchived": "Поиск по незаархивированным чатам",
-			"archives.emptyUnarchived": "Нет незаархивированных сессий.",
-			"archives.archiveSelected": "Архивировать",
-			"archives.openSession": "Открыть сессию",
-			"archives.archiveSelectedDesc": "Архивировать выбранные сессии, включая скрытые текущим фильтром. Их можно просмотреть и восстановить в разделе «Архив».",
-			"archives.archiveSuccess": "Заархивировано сессий: {n}.",
-			"archives.archiveBatchFailed": "Пакетная архивация не удалась: {detail}",
-
-			"archives.navigationUnavailable": "Этот хост не может держать разговор в архиве при открытии. Вместо этого используйте «Восстановить и открыть».",
-			"archives.sessionNotRetained": "Хост не сохранил запрошенный разговор открытым. Повторите или восстановите его перед открытием.",
-			"archives.restoreOpen": "Восстановить и открыть",
-			"archives.selectedCount": "Выбрано: {n}",
-			"archives.selectionHiddenHint": "Включает {hidden}, скрытых текущим фильтром; действия применяются и к ним.",
-			"archives.clearSelectionShort": "Сбросить",
-			"archives.restore": "Восстановить",
-			"archives.archiveTitle": "Архивировать {n} чатов?",
-			"archives.deleteSelectionShort": "Удалить",
-			"archives.clearSelection": "Сбросить выбор",
-
-			"group.ungrouped": "Без группы",
-			"session.new": "Новая сессия",
-			"menu.deleteSession": "Удалить сессию",
-			"archived.badge": "Архив сессий",
-			"archives.title": "Архив сессий",
-			"archives.description": "Управление заархивированными сессиями или выбор незаархивированных для пакетной архивации.",
-			"archives.viewProject": "GitHub",
-			"archives.feedback": "Проблемы",
-			"archives.empty": "Нет заархивированных сессий.",
-			"archives.emptyFiltered": "Ни один чат не соответствует вашим фильтрам.",
-			"archives.searchPlaceholder": "Поиск по заархивированным чатам",
-			"archives.filters": "Фильтры",
-			"archives.sortLabel": "Сортировка",
-			"archives.viewOptions": "Параметры вида",
-			"archives.sortArchived": "Недавно архивированные",
-			"archives.sortUpdated": "Последнее обновление",
-			"archives.sortCreated": "Дата создания",
-			"archives.sortAlphabetical": "По алфавиту",
-			"archives.projectFilter": "Фильтр по проекту",
-			"archives.allProjects": "Все проекты",
-			"discovery.timeRange": "Период",
-			"organizer.allChats": "Все чаты",
-			"archives.sessionCount": "{n} чатов",
-			"archives.selectAllFiltered": "Выбрать все результаты",
-			"archives.selectSession": "Выбрать чат {name}",
-			"archives.restoreSelected": "Восстановить выбранные",
-			"archives.deleteSelected": "Удалить выбранные",
-			"archives.timestamp": "{date}, {time}",
-			"archives.restoreProject": "Восстановить все чаты этого проекта",
-			"archives.restoreUngrouped": "Восстановить все",
-			"archives.deleteProject": "Удалить все чаты этого проекта",
-			"archives.deleteUngrouped": "Удалить все",
-			"archives.projectActions": "Действия архивации для проекта {name}",
-			"archives.ungroupedActions": "Действия архивации для несгруппированных чатов",
-			"archives.restoreSuccess": "Восстановлено заархивированных чатов: {n}.",
-			"archives.restoreBatchFailed": "Не удалось восстановить заархивированные чаты: {detail}",
-			"archives.deleteSelectedTitle": "Удалить выбранные заархивированные чаты",
-			"archives.deleteSelectedDesc": "Это окончательно удалит выбранные {n} заархивированных чатов, их дочерние агенты (включая ещё работающие) и их записи. Другие чаты не затрагиваются. Это действие необратимо.",
-			"archives.deleteSelectedConfirm": "Удалить выбранные чаты",
-			"archives.deleteProjectTitle": "Удалить заархивированные чаты в {name}",
-			"archives.deleteProjectDesc": "Это окончательно удалит {n} заархивированных чатов в {name}, их дочерние агенты и записи. Каталог проекта и незаархивированные чаты не затрагиваются. Это действие необратимо.",
-			"archives.deleteProjectConfirm": "Удалить все чаты проекта",
-			"archives.deleteUngroupedTitle": "Удалить несгруппированные заархивированные чаты",
-			"archives.deleteUngroupedDesc": "Это окончательно удалит {n} несгруппированных заархивированных чатов, их дочерние агенты и записи. Другие проекты и незаархивированные чаты не затрагиваются. Это действие необратимо.",
-			"archives.deleteUngroupedConfirm": "Удалить все несгруппированные чаты",
-			"archives.deleteBatchPending": "Удаление заархивированных чатов…",
-			"archives.deleteSuccess": "Удалено заархивированных чатов: {n}.",
-			"archives.deleteSuccessWithSkipped": "Удалено {deleted} заархивированных чатов и очищено {skipped} устаревших записей архива для несуществующих сессий.",
-			"archives.deleteSkipped": "Очищено {n} устаревших записей архива для несуществующих сессий.",
-			"archives.deletePartial": "Удалено {deleted} чатов и очищено {skipped} устаревших записей архива; {failed} не удалось удалить: {detail}",
-			"archives.unarchiveUnknown": "Эта сессия больше не существует, поэтому её нельзя вернуть из архива.",
-			"archives.unarchiveFailed": "Не удалось вернуть сессию из архива: {detail}",
-			"archives.archiveUnknown": "Эта сессия больше не существует, поэтому её нельзя заархивировать.",
-			"archives.archiveFailed": "Не удалось заархивировать сессию: {detail}",
-			"archives.archiveActive": "Этот разговор всё ещё выполняется ({kinds}).",
-			"archiveActive.title": "Остановить и заархивировать",
-			"archiveActive.desc": "В «{name}» ещё идёт работа: {kinds}. Архивация сначала остановит её.",
-			"archiveActive.confirm": "Остановить и заархивировать",
-			"archives.forkFailed": "Не удалось создать ветку сессии: {detail}",
-			"deleteSession.title": "Удалить сессию",
-			"deleteSession.confirmTitle": "Удалить сессию?",
-			"deleteSession.desc": "Это окончательно удалит сессию «{name}», её дочерние агенты (включая ещё работающие) и все её записи (разговор, статистику, кэш). Это действие необратимо.",
-			"deleteSession.pending": "Удаление сессии…",
-			"deleteSession.unknown": "Эта сессия больше не существует или уже удалена.",
-			"deleteSession.failed": "Не удалось удалить сессию: {detail}",
-			"menu.archiveWorkspace": "Архивировать рабочую область",
-			"menu.copyWorkspacePath": "Копировать путь к папке",
-			"menu.openInExplorer": "Открыть папку",
-			"menu.moveSession": "Переместить в проект",
-			"moveSession.noOtherWorkspaces": "Нет других доступных проектов",
-			"moveSession.success": "Сессия успешно перемещена в «{name}»",
-			"archiveWorkspace.title": "Архивировать {n} сессий?",
-			"archiveWorkspace.desc": "Это заархивирует сессии в «{name}». Их можно найти позже в разделе «Архив».",
-			"archiveWorkspace.confirm": "Архивировать все",
-			"archiveWorkspace.pending": "Архивация сессий…",
-			"archives.collapseAll": "Свернуть все",
-			"archives.expandAll": "Развернуть все",
-			"date.ymd": "{y}-{m}-{d}",
-		};
-		const ja = {
-			...organizerJa, ...discoveryJa,
-			"locale.language": "ja",
-			"service.unavailable": "サービスはまだ準備ができていません。再試行してください。",
-			"common.close": "閉じる",
-			"entry.location.title": "入口の表示位置",
-			"entry.location.desc": "アーカイブ管理への入り口の表示位置を選択します（パネルを開けなくなるのを防ぐため、最低1つは保持されます）。",
-			"entry.location.both": "両方表示",
-			"entry.location.sidebar": "サイドバーのみ",
-			"entry.location.settings": "設定のみ",
-			"entry.location.saveFailed": "入口設定の保存に失敗しました。ネットワークを確認するか、ホストプロセスを再起動してください",
-			"sidebar.favoriteStar.title": "サイドバーのお気に入り星標",
-			"sidebar.favoriteStar.desc": "サイドバーセッション行でのお気に入り星標の表示モードを選択します。非表示時もコンテキストメニューから操作できます。",
-			"sidebar.favoriteStar.all": "すべて表示",
-			"sidebar.favoriteStar.favorites": "お気に入りのみ",
-			"sidebar.favoriteStar.none": "完全に非表示",
-			"archives.archiveProject": "このプロジェクトの全チャットをアーカイブ",
-			"archives.archiveUngrouped": "未分類チャットをすべてアーカイブ",
-			"archives.archiveProjectDesc": "現在の検索フィルターに関係なく、「{name}」内の未アーカイブセッション全 {n} 件をアーカイブします。後から「アーカイブ済み」で復元できます。",
-			"archives.archiveUngroupedDesc": "現在の検索フィルターに関係なく、未分類の未アーカイブセッション全 {n} 件をアーカイブします。後から「アーカイブ済み」で復元できます。",
-			"archives.tab.archived": "アーカイブ済み",
-			"archives.tab.unarchived": "未アーカイブ",
-			"archives.searchUnarchived": "未アーカイブチャットを検索",
-			"archives.emptyUnarchived": "未アーカイブのセッションはありません。",
-			"archives.archiveSelected": "アーカイブ",
-			"archives.openSession": "開く",
-			"archives.moreActions": "その他の操作",
-			"archives.archiveSelectedDesc": "選択したセッションをアーカイブします（現在のフィルターで非表示の選択項目を含みます）。後から「アーカイブ済み」で確認および復元できます。",
-			"archives.archiveSuccess": "{n} 件のセッションをアーカイブしました。",
-			"archives.archiveBatchFailed": "一括アーカイブに失敗しました：{detail}",
-			"archives.navigationUnavailable": "現在のホストは会話をアーカイブしたまま保持できません。「復元して開く」を使用してください。",
-			"archives.sessionNotRetained": "ホストに対象の会話が保持されていませんでした。もう一度開くか、復元してからお試しください。",
-			"archives.restoreOpen": "復元して開く",
-			"archives.selectedCount": "{n} 件選択中",
-			"archives.selectionHiddenHint": "現在のフィルターで非表示の {hidden} 件を含み、操作の対象になります",
-			"archives.clearSelectionShort": "クリア",
-			"archives.restore": "復元",
-			"archives.archiveTitle": "{n} 件のチャットをアーカイブしますか？",
-			"archives.deleteSelectionShort": "削除",
-			"archives.clearSelection": "選択を解除",
-			"group.ungrouped": "未分類",
-			"session.new": "新しいセッション",
-			"menu.deleteSession": "セッションを削除",
-			"archived.badge": "アーカイブセッション",
-			"archives.title": "アーカイブセッション",
-			"archives.description": "アーカイブ済みセッションの管理、または未アーカイブセッションを選択して一括アーカイブします。",
-			"archives.viewProject": "GitHub",
-			"archives.feedback": "フィードバック",
-			"archives.empty": "アーカイブ済みセッションはありません",
-			"archives.emptyFiltered": "フィルター条件に一致するチャットはありません",
-			"archives.searchPlaceholder": "アーカイブ済みチャットを検索",
-			"archives.filters": "絞り込み",
-			"archives.sortLabel": "並び替え",
-			"archives.viewOptions": "表示オプション",
-			"archives.sortArchived": "最近のアーカイブ順",
-			"archives.sortUpdated": "更新日時",
-			"archives.sortCreated": "作成日時",
-			"archives.sortAlphabetical": "アルファベット順",
-			"archives.projectFilter": "プロジェクトで絞り込み",
-			"archives.allProjects": "すべてのプロジェクト",
-			"discovery.timeRange": "期間",
-			"organizer.allChats": "すべてのチャット",
-			"archives.sessionCount": "{n} 件のチャット",
-			"archives.selectAllFiltered": "現在の絞り込み結果をすべて選択",
-			"archives.selectSession": "セッション「{name}」を選択",
-			"archives.restoreSelected": "選択項目を復元",
-			"archives.deleteSelected": "選択項目を削除",
-			"archives.timestamp": "{date} {time}",
-			"archives.restoreProject": "プロジェクトの全チャットを復元",
-			"archives.restoreUngrouped": "すべて復元",
-			"archives.deleteProject": "プロジェクトの全チャットを削除",
-			"archives.deleteUngrouped": "すべて削除",
-			"archives.projectActions": "プロジェクト「{name}」のアーカイブ操作",
-			"archives.ungroupedActions": "未分類チャットのアーカイブ操作",
-			"archives.restoreSuccess": "{n} 件のアーカイブ済みチャットを復元しました。",
-			"archives.restoreBatchFailed": "一括復元に失敗しました：{detail}",
-			"archives.deleteSelectedTitle": "選択したアーカイブ済みチャットを削除",
-			"archives.deleteSelectedDesc": "選択した {n} 件のアーカイブ済みチャット、そのサブエージェント（実行中を含む）およびログを完全に削除します。他のチャットには影響しません。この操作は元に戻せません。",
-			"archives.deleteSelectedConfirm": "選択したチャットを削除",
-			"archives.deleteProjectTitle": "「{name}」内のアーカイブ済みチャットを削除",
-			"archives.deleteProjectDesc": "「{name}」内の {n} 件のアーカイブ済みチャット、そのサブエージェントおよびログを完全に削除します。プロジェクトフォルダーや未アーカイブのチャットには影響しません。この操作は元に戻せません。",
-			"archives.deleteProjectConfirm": "プロジェクトの全チャットを削除",
-			"archives.deleteUngroupedTitle": "未分類のアーカイブ済みチャットを削除",
-			"archives.deleteUngroupedDesc": "未分類の {n} 件のアーカイブ済みチャット、そのサブエージェントおよびログを完全に削除します。他のプロジェクトや未アーカイブのチャットには影響しません。この操作は元に戻せません。",
-			"archives.deleteUngroupedConfirm": "未分類の全チャットを削除",
-			"archives.deleteBatchPending": "アーカイブ済みチャットを削除中…",
-			"archives.deleteSuccess": "{n} 件のアーカイブ済みチャットを削除しました。",
-			"archives.deleteSuccessWithSkipped": "{deleted} 件のアーカイブ済みチャットを削除し、存在しないセッションの古いアーカイブ記録 {skipped} 件を整理しました。",
-			"archives.deleteSkipped": "存在しないセッションの古いアーカイブ記録 {n} 件を整理しました。",
-			"archives.deletePartial": "{deleted} 件のチャットを削除し、古い記録 {skipped} 件を整理しました。{failed} 件の削除に失敗しました：{detail}",
-			"archives.unarchiveUnknown": "セッションが存在しないため、アーカイブを解除できません。",
-			"archives.unarchiveFailed": "アーカイブ解除に失敗しました：{detail}",
-			"archives.archiveUnknown": "セッションが存在しないため、アーカイブできません。",
-			"archives.archiveFailed": "アーカイブに失敗しました：{detail}",
-			"archives.archiveActive": "セッションはまだ実行中です（{kinds}）。",
-			"archiveActive.title": "停止してアーカイブ",
-			"archiveActive.desc": "「{name}」には進行中の処理があります：{kinds}。アーカイブする前にこれらを停止します。",
-			"archiveActive.confirm": "停止してアーカイブ",
-			"archives.forkFailed": "セッションの分岐に失敗しました：{detail}",
-			"deleteSession.title": "セッションを削除",
-			"deleteSession.confirmTitle": "セッションを削除しますか？",
-			"deleteSession.desc": "セッション「{name}」、そのサブエージェント（実行中を含む）およびすべてのログ（対話内容、統計、キャッシュ）を完全に削除します。この操作は元に戻せません。",
-			"deleteSession.pending": "セッションを削除中…",
-			"deleteSession.unknown": "セッションが存在しないか、既に削除されています。",
-			"deleteSession.failed": "セッションの削除に失敗しました：{detail}",
-			"menu.archiveWorkspace": "ワークスペースをアーカイブ",
-			"menu.copyWorkspacePath": "フォルダーパスをコピー",
-			"menu.openInExplorer": "フォルダーを開く",
-			"menu.moveSession": "ワークスペースに移動",
-			"moveSession.noOtherWorkspaces": "移動可能な他のワークスペースがありません",
-			"moveSession.success": "セッションを「{name}」に正常に移動しました",
-			"archiveWorkspace.title": "{n} 件のセッションをアーカイブしますか？",
-			"archiveWorkspace.desc": "「{name}」内のすべてのセッションをアーカイブします。後から「アーカイブセッション」で確認できます。",
-			"archiveWorkspace.confirm": "すべてアーカイブ",
-			"archiveWorkspace.pending": "セッションをアーカイブ中…",
-			"archives.collapseAll": "すべて折りたたむ",
-			"archives.expandAll": "すべて展開",
-			"date.ymd": "{y}年{m}月{d}日",
+		const refreshSessionList = async () => {
+			if (typeof ctx.sessions.refresh !== "function") return null;
+			try { await refreshCacheLists(); return null; }
+			catch (err) { console.warn("archive-manager: restored archived sessions but session list refresh failed:", err); return errorMessage(err); }
 		};
 
-		const es = {
-			...organizerEs, ...discoveryEs,
-			"locale.language": "es",
-			"service.unavailable": "El servicio aún no está listo. Por favor, reintente.",
-			"common.close": "Cerrar",
-			"entry.location.title": "Ubicación del acceso",
-			"entry.location.desc": "Elija dónde mostrar el acceso (se conserva al menos uno para evitar perder el acceso al panel).",
-			"entry.location.both": "Ambos",
-			"entry.location.sidebar": "Solo barra lateral",
-			"entry.location.settings": "Solo ajustes",
-			"entry.location.saveFailed": "Error al guardar la ubicación del acceso. Compruebe su red o reinicie el host.",
-			"sidebar.favoriteStar.title": "Estrella de favoritos en barra lateral",
-			"sidebar.favoriteStar.desc": "Elija el modo de visualización de las estrellas de favoritos en la barra lateral. Si se ocultan, siguen disponibles en el menú contextual.",
-			"sidebar.favoriteStar.all": "Mostrar todo",
-			"sidebar.favoriteStar.favorites": "Solo favoritos",
-			"sidebar.favoriteStar.none": "Ocultar todo",
-			"archives.archiveProject": "Archivar todos los chats de este proyecto",
-			"archives.archiveUngrouped": "Archivar todos los chats no agrupados",
-			"archives.archiveProjectDesc": "Archiva todas las {n} sesiones no archivadas en “{name}”, independientemente del filtro actual. Puede restaurarlas en Archivados.",
-			"archives.archiveUngroupedDesc": "Archiva todas las {n} sesiones no agrupadas y no archivadas, independientemente del filtro actual. Puede restaurarlas en Archivados.",
-			"archives.tab.archived": "Archivados",
-			"archives.tab.unarchived": "No archivados",
-			"archives.searchUnarchived": "Buscar chats no archivados",
-			"archives.emptyUnarchived": "No hay sesiones no archivadas.",
-			"archives.archiveSelected": "Archivar",
-			"archives.openSession": "Abrir sesión",
-			"archives.moreActions": "Más acciones",
-			"archives.archiveSelectedDesc": "Archiva las sesiones seleccionadas, incluidas las ocultas por el filtro actual. Puede verlas y restaurarlas en Archivados.",
-			"archives.archiveSuccess": "Se archivaron {n} sesiones.",
-			"archives.archiveBatchFailed": "Error en el archivo por lotes: {detail}",
-			"archives.navigationUnavailable": "Este host no puede mantener la conversación archivada al abrirla. Utilice “Restaurar y abrir” en su lugar.",
-			"archives.sessionNotRetained": "El host no mantuvo abierta la conversación solicitada. Inténtelo de nuevo o restáurela antes de abrirla.",
-			"archives.restoreOpen": "Restaurar y abrir",
-			"archives.selectedCount": "{n} seleccionados",
-			"archives.selectionHiddenHint": "Incluye {hidden} ocultos por el filtro actual; las acciones también se aplicarán a ellos.",
-			"archives.clearSelectionShort": "Limpiar",
-			"archives.restore": "Restaurar",
-			"archives.archiveTitle": "¿Archivar {n} chats?",
-			"archives.deleteSelectionShort": "Eliminar",
-			"archives.clearSelection": "Limpiar selección",
-			"group.ungrouped": "Sin grupo",
-			"session.new": "Nueva sesión",
-			"menu.deleteSession": "Eliminar sesión",
-			"archived.badge": "Sesiones archivadas",
-			"archives.title": "Sesiones archivadas",
-			"archives.description": "Administre sesiones archivadas o seleccione sesiones no archivadas para archivarlas en lote.",
-			"archives.viewProject": "GitHub",
-			"archives.feedback": "Problemas",
-			"archives.empty": "No hay sesiones archivadas.",
-			"archives.emptyFiltered": "Ningún chat coincide con sus filtros.",
-			"archives.searchPlaceholder": "Buscar chats archivados",
-			"archives.filters": "Filtros",
-			"archives.sortLabel": "Criterio de ordenación",
-			"archives.viewOptions": "Opciones de vista",
-			"archives.sortArchived": "Archivado recientemente",
-			"archives.sortUpdated": "Última actualización",
-			"archives.sortCreated": "Fecha de creación",
-			"archives.sortAlphabetical": "Alfabético",
-			"archives.projectFilter": "Filtrar por proyecto",
-			"archives.allProjects": "Todos los proyectos",
-			"discovery.timeRange": "Rango de fechas",
-			"organizer.allChats": "Todos los chats",
-			"archives.sessionCount": "{n} chats",
-			"archives.selectAllFiltered": "Seleccionar todos los resultados",
-			"archives.selectSession": "Seleccionar chat {name}",
-			"archives.restoreSelected": "Restaurar seleccionados",
-			"archives.deleteSelected": "Eliminar seleccionados",
-			"archives.timestamp": "{date}, {time}",
-			"archives.restoreProject": "Restaurar todos los chats de este proyecto",
-			"archives.restoreUngrouped": "Restaurar todo",
-			"archives.deleteProject": "Eliminar todos los chats de este proyecto",
-			"archives.deleteUngrouped": "Eliminar todo",
-			"archives.projectActions": "Acciones de archivo para el proyecto {name}",
-			"archives.ungroupedActions": "Acciones de archivo para chats no agrupados",
-			"archives.restoreSuccess": "Se restauraron {n} chats archivados.",
-			"archives.restoreBatchFailed": "No se pudieron restaurar los chats archivados: {detail}",
-			"archives.deleteSelectedTitle": "Eliminar chats archivados seleccionados",
-			"archives.deleteSelectedDesc": "Esto eliminará permanentemente los {n} chats archivados seleccionados, sus subagentes (incluidos los que aún se estén ejecutando) y sus registros. Otros chats no se verán afectados. Esto no se puede deshacer.",
-			"archives.deleteSelectedConfirm": "Eliminar chats seleccionados",
-			"archives.deleteProjectTitle": "Eliminar chats archivados en {name}",
-			"archives.deleteProjectDesc": "Esto eliminará permanentemente los {n} chats archivados en {name}, sus subagentes y sus registros. El directorio del proyecto y los chats no archivados no se verán afectados. Esto no se puede deshacer.",
-			"archives.deleteProjectConfirm": "Eliminar todos los chats del proyecto",
-			"archives.deleteUngroupedTitle": "Eliminar chats archivados no agrupados",
-			"archives.deleteUngroupedDesc": "Esto eliminará permanentemente los {n} chats archivados no agrupados, sus subagentes y sus registros. Otros proyectos y chats no archivados no se verán afectados. Esto no se puede deshacer.",
-			"archives.deleteUngroupedConfirm": "Eliminar todos los chats no agrupados",
-			"archives.deleteBatchPending": "Eliminando chats archivados…",
-			"archives.deleteSuccess": "Se eliminaron {n} chats archivados.",
-			"archives.deleteSuccessWithSkipped": "Se eliminaron {deleted} chats archivados y se limpiaron {skipped} registros de archivo obsoletos de sesiones que ya no existen.",
-			"archives.deleteSkipped": "Se limpiaron {n} registros de archivo obsoletos de sesiones que ya no existen.",
-			"archives.deletePartial": "Se eliminaron {deleted} chats y se limpiaron {skipped} registros obsoletos; {failed} no se pudieron eliminar: {detail}",
-			"archives.unarchiveUnknown": "Esta sesión ya no existe, por lo que no se puede desarchivar.",
-			"archives.unarchiveFailed": "No se pudo desarchivar la sesión: {detail}",
-			"archives.archiveUnknown": "Esta sesión ya no existe, por lo que no se puede archivar.",
-			"archives.archiveFailed": "No se pudo archivar la sesión: {detail}",
-			"archives.archiveActive": "Esta conversación aún se está ejecutando ({kinds}).",
-			"archiveActive.title": "Detener y archivar",
-			"archiveActive.desc": "“{name}” todavía tiene trabajo en curso: {kinds}. Al archivar se detendrá primero.",
-			"archiveActive.confirm": "Detener y archivar",
-			"archives.forkFailed": "No se pudo bifurcar la sesión: {detail}",
-			"deleteSession.title": "Eliminar sesión",
-			"deleteSession.confirmTitle": "¿Eliminar sesión?",
-			"deleteSession.desc": "Esto eliminará permanentemente la sesión “{name}”, sus subagentes (incluidos los que aún se estén ejecutando) y todos sus registros (conversación, estadísticas, caché). Esto no se puede deshacer.",
-			"deleteSession.pending": "Eliminando sesión…",
-			"deleteSession.unknown": "Esta sesión ya no existe o ya fue eliminada.",
-			"deleteSession.failed": "No se pudo eliminar la sesión: {detail}",
-			"menu.archiveWorkspace": "Archivar espacio de trabajo",
-			"menu.copyWorkspacePath": "Copiar ruta de carpeta",
-			"menu.openInExplorer": "Abrir carpeta",
-			"menu.moveSession": "Mover a espacio de trabajo",
-			"moveSession.noOtherWorkspaces": "No hay otros espacios de trabajo disponibles",
-			"moveSession.success": "Sesión movida correctamente a “{name}”",
-			"archiveWorkspace.title": "¿Archivar {n} conversaciones?",
-			"archiveWorkspace.desc": "Esto archivará todas las conversaciones en “{name}”. Puede encontrarlas más tarde en Sesiones archivadas.",
-			"archiveWorkspace.confirm": "Archivar todo",
-			"archiveWorkspace.pending": "Archivando conversaciones…",
-			"archives.collapseAll": "Contraer todo",
-			"archives.expandAll": "Expandir todo",
-			"date.ymd": "{d}/{m}/{y}",
+		const registryCall = async <K extends keyof RegistryCalls>(method: K, ...args: Parameters<RegistryCalls[K]>): Promise<Awaited<ReturnType<RegistryCalls[K]>>> => {
+			const registry = ctx.get("remote.workspaceRegistry");
+			if (!registry || typeof registry[method] !== "function") throw new Error(ctx.locale.bind(NS)("service.unavailable"));
+			const call = registry[method] as (...input: Parameters<RegistryCalls[K]>) => Promise<RemoteResult<Awaited<ReturnType<RegistryCalls[K]>>>>;
+			const result = await call.apply(registry, args);
+			if (!result.ok) throw new Error(result.error?.message || "request failed");
+			return result.value;
 		};
 
-		const fr = {
-			...organizerFr, ...discoveryFr,
-			"locale.language": "fr",
-			"service.unavailable": "Le service n'est pas encore prêt. Veuillez réessayer.",
-			"common.close": "Fermer",
-			"entry.location.title": "Emplacement de l'accès",
-			"entry.location.desc": "Choisissez l'emplacement de l'accès (au moins un est conservé pour éviter de perdre l'accès au panneau).",
-			"entry.location.both": "Les deux",
-			"entry.location.sidebar": "Barre latérale uniquement",
-			"entry.location.settings": "Paramètres uniquement",
-			"entry.location.saveFailed": "Échec de l'enregistrement de l'emplacement de l'accès. Vérifiez votre réseau ou redémarrez l'hôte.",
-			"sidebar.favoriteStar.title": "Étoile de favori dans la barre latérale",
-			"sidebar.favoriteStar.desc": "Choisissez le mode d'affichage des étoiles de favori dans la barre latérale. Une fois masquées, les actions restent accessibles via le menu contextuel.",
-			"sidebar.favoriteStar.all": "Tout afficher",
-			"sidebar.favoriteStar.favorites": "Favoris uniquement",
-			"sidebar.favoriteStar.none": "Tout masquer",
-			"archives.archiveProject": "Archiver toutes les discussions de ce projet",
-			"archives.archiveUngrouped": "Archiver toutes les discussions non groupées",
-			"archives.archiveProjectDesc": "Archive les {n} sessions non archivées de « {name} », quel que soit le filtre actuel. Vous pourrez les restaurer dans Archivées.",
-			"archives.archiveUngroupedDesc": "Archive toutes les {n} sessions non groupées et non archivées, quel que soit le filtre actuel. Vous pourrez les restaurer dans Archivées.",
-			"archives.tab.archived": "Archivées",
-			"archives.tab.unarchived": "Non archivées",
-			"archives.searchUnarchived": "Rechercher des discussions non archivées",
-			"archives.emptyUnarchived": "Aucune session non archivée.",
-			"archives.archiveSelected": "Archiver",
-			"archives.openSession": "Ouvrir la session",
-			"archives.moreActions": "Plus d'actions",
-			"archives.archiveSelectedDesc": "Archive les sessions sélectionnées, y compris celles masquées par le filtre actuel. Vous pourrez les consulter et les restaurer dans Archivées.",
-			"archives.archiveSuccess": "{n} sessions archivées.",
-			"archives.archiveBatchFailed": "Échec de l'archivage par lot : {detail}",
-			"archives.navigationUnavailable": "Cet hôte ne peut pas maintenir la discussion archivée lors de son ouverture. Utilisez « Restaurer et ouvrir » à la place.",
-			"archives.sessionNotRetained": "L'hôte n'a pas conservé la discussion ouverte. Réessayez ou restaurez-la avant de l'ouvrir.",
-			"archives.restoreOpen": "Restaurer et ouvrir",
-			"archives.selectedCount": "{n} sélectionné(s)",
-			"archives.selectionHiddenHint": "Comprend {hidden} masqué(s) par le filtre actuel ; les actions s'appliquent également à eux.",
-			"archives.clearSelectionShort": "Effacer",
-			"archives.restore": "Restaurer",
-			"archives.archiveTitle": "Archiver {n} discussions ?",
-			"archives.deleteSelectionShort": "Supprimer",
-			"archives.clearSelection": "Désélectionner",
-			"group.ungrouped": "Non groupées",
-			"session.new": "Nouvelle session",
-			"menu.deleteSession": "Supprimer la session",
-			"archived.badge": "Sessions archivées",
-			"archives.title": "Sessions archivées",
-			"archives.description": "Gérez les sessions archivées ou sélectionnez des sessions non archivées pour les archiver en lot.",
-			"archives.viewProject": "GitHub",
-			"archives.feedback": "Problèmes",
-			"archives.empty": "Aucune session archivée.",
-			"archives.emptyFiltered": "Aucune discussion ne correspond à vos filtres.",
-			"archives.searchPlaceholder": "Rechercher dans les discussions archivées",
-			"archives.filters": "Filtres",
-			"archives.sortLabel": "Trier par",
-			"archives.viewOptions": "Options d'affichage",
-			"archives.sortArchived": "Récemment archivées",
-			"archives.sortUpdated": "Dernière mise à jour",
-			"archives.sortCreated": "Date de création",
-			"archives.sortAlphabetical": "Alphabétique",
-			"archives.projectFilter": "Filtrer par projet",
-			"archives.allProjects": "Tous les projets",
-			"discovery.timeRange": "Plage de dates",
-			"organizer.allChats": "Toutes les discussions",
-			"archives.sessionCount": "{n} discussions",
-			"archives.selectAllFiltered": "Sélectionner tous les résultats",
-			"archives.selectSession": "Sélectionner la discussion {name}",
-			"archives.restoreSelected": "Restaurer la sélection",
-			"archives.deleteSelected": "Supprimer la sélection",
-			"archives.timestamp": "{date}, {time}",
-			"archives.restoreProject": "Restaurer toutes les discussions de ce projet",
-			"archives.restoreUngrouped": "Tout restaurer",
-			"archives.deleteProject": "Supprimer toutes les discussions de ce projet",
-			"archives.deleteUngrouped": "Tout supprimer",
-			"archives.projectActions": "Actions d'archivage pour le projet {name}",
-			"archives.ungroupedActions": "Actions d'archivage pour les discussions non groupées",
-			"archives.restoreSuccess": "{n} discussions archivées restaurées.",
-			"archives.restoreBatchFailed": "Impossible de restaurer les discussions archivées : {detail}",
-			"archives.deleteSelectedTitle": "Supprimer les discussions archivées sélectionnées",
-			"archives.deleteSelectedDesc": "Cette action supprime définitivement les {n} discussions archivées sélectionnées, leurs sous-agents (y compris ceux en cours d'exécution) et leurs enregistrements. Les autres discussions ne sont pas affectées. Cette action est irréversible.",
-			"archives.deleteSelectedConfirm": "Supprimer les discussions sélectionnées",
-			"archives.deleteProjectTitle": "Supprimer les discussions archivées dans {name}",
-			"archives.deleteProjectDesc": "Cette action supprime définitivement les {n} discussions archivées dans {name}, leurs sous-agents et leurs enregistrements. Le dossier du projet et les discussions non archivées ne sont pas affectés. Cette action est irréversible.",
-			"archives.deleteProjectConfirm": "Supprimer toutes les discussions du projet",
-			"archives.deleteUngroupedTitle": "Supprimer les discussions archivées non groupées",
-			"archives.deleteUngroupedDesc": "Cette action supprime définitivement les {n} discussions archivées non groupées, leurs sous-agents et leurs enregistrements. Les autres projets et discussions non archivées ne sont pas affectés. Cette action est irréversible.",
-			"archives.deleteUngroupedConfirm": "Supprimer toutes les discussions non groupées",
-			"archives.deleteBatchPending": "Suppression des discussions archivées…",
-			"archives.deleteSuccess": "{n} discussions archivées supprimées.",
-			"archives.deleteSuccessWithSkipped": "{deleted} discussions archivées supprimées et {skipped} entrées d'archive obsolètes nettoyées pour des sessions inexistantes.",
-			"archives.deleteSkipped": "{n} entrées d'archive obsolètes nettoyées pour des sessions inexistantes.",
-			"archives.deletePartial": "{deleted} discussions supprimées et {skipped} entrées obsolètes nettoyées ; {failed} n'ont pas pu être supprimées : {detail}",
-			"archives.unarchiveUnknown": "Cette session n'existe plus, elle ne peut donc pas être désarchivée.",
-			"archives.unarchiveFailed": "Impossible de désarchiver la session : {detail}",
-			"archives.archiveUnknown": "Cette session n'existe plus, elle ne peut donc pas être archivée.",
-			"archives.archiveFailed": "Impossible d'archiver la session : {detail}",
-			"archives.archiveActive": "Cette discussion est toujours en cours d'exécution ({kinds}).",
-			"archiveActive.title": "Arrêter et archiver",
-			"archiveActive.desc": "« {name} » a encore des travaux en cours : {kinds}. L'archivage arrêtera ces travaux en premier.",
-			"archiveActive.confirm": "Arrêter et archiver",
-			"archives.forkFailed": "Impossible de dupliquer la session : {detail}",
-			"deleteSession.title": "Supprimer la session",
-			"deleteSession.confirmTitle": "Supprimer la session ?",
-			"deleteSession.desc": "Cette action supprime définitivement la session « {name} », ses sous-agents (y compris ceux en cours d'exécution) et tous ses enregistrements (conversation, statistiques, cache). Cette action est irréversible.",
-			"deleteSession.pending": "Suppression de la session…",
-			"deleteSession.unknown": "Cette session n'existe plus ou a déjà été supprimée.",
-			"deleteSession.failed": "Impossible de supprimer la session : {detail}",
-			"menu.archiveWorkspace": "Archiver l'espace de travail",
-			"menu.copyWorkspacePath": "Copier le chemin du dossier",
-			"menu.openInExplorer": "Ouvrir le dossier",
-			"menu.moveSession": "Déplacer vers l'espace de travail",
-			"moveSession.noOtherWorkspaces": "Aucun autre espace de travail disponible",
-			"moveSession.success": "Session déplacée avec succès vers « {name} »",
-			"archiveWorkspace.title": "Archiver {n} conversations ?",
-			"archiveWorkspace.desc": "Cette action archivera toutes les conversations dans « {name} ». Vous pourrez les retrouver plus tard dans Sessions archivées.",
-			"archiveWorkspace.confirm": "Tout archiver",
-			"archiveWorkspace.pending": "Archivage des conversations…",
-			"archives.collapseAll": "Tout réduire",
-			"archives.expandAll": "Tout développer",
-			"date.ymd": "{d}/{m}/{y}",
+		const unarchiveOne = createUnarchiveSession(ctx.workspaces);
+		const favoriteSessions = () => registryCall("favoriteSessions");
+		const setSessionFavorite: RegistryCalls["setSessionFavorite"] = (input) => registryCall("setSessionFavorite", input);
+		const favoriteRowStore = createFavoriteRowStore();
+		favoriteRowStore.bind({ favoriteSessions, setSessionFavorite });
+
+		let sidebarController: ReturnType<typeof setupSidebarEntry> | undefined;
+		const favoritesOnly = setupWorkspaceFavoritesOnly(ctx, favoriteRowStore, () => ctx.locale.bind(NS), () => sidebarController?.getSidebarFavoriteStarMode?.() ?? true);
+		ctx.effect(() => () => favoritesOnly.dispose(), "archive-manager: favorites only filter");
+
+		const deleteSession = async (id: string) => { await registryCall("deleteSession", id); await refreshSessionList(); };
+		const moveSession = async (sessionId: string, targetWorkspaceId: string) => { const v = await registryCall("moveSessionToWorkspace", { sessionId, targetWorkspaceId }); await refreshSessionList(); return v; };
+		const deleteArchivedSessions = async (target: BatchTarget) => ({ ...(await registryCall("deleteArchivedSessions", target)), refreshError: await refreshSessionList() });
+		const archivedSessionMetadata = () => registryCall("archivedSessionMetadata");
+		const unarchiveSession = async (id: string) => { await unarchiveOne(id); await refreshSessionList(); };
+		const archiveSessions = (ids: string[]) => archiveSessionsViaOfficial(ctx.workspaces, ids, refreshSessionList);
+		const unarchiveSessions = (target: BatchTarget) => {
+			const snap = ctx.workspaces.list?.getSnapshot?.() ?? { archivedSessionIds: [], items: [] };
+			return unarchiveSessionsViaOfficial(ctx.workspaces, deriveArchivedBatchIds(snap.archivedSessionIds, snap.items, target), refreshSessionList, unarchiveOne);
 		};
-
-		const de = {
-			...organizerDe, ...discoveryDe,
-			"locale.language": "de",
-			"service.unavailable": "Der Dienst ist noch nicht bereit. Bitte versuchen Sie es erneut.",
-			"common.close": "Schließen",
-			"entry.location.title": "Einstiegsplatzierung",
-			"entry.location.desc": "Wählen Sie, wo der Eintrag angezeigt werden soll (mindestens einer bleibt erhalten, um den Zugriff auf das Panel nicht zu verlieren).",
-			"entry.location.both": "Beide",
-			"entry.location.sidebar": "Nur Seitenleiste",
-			"entry.location.settings": "Nur Einstellungen",
-			"entry.location.saveFailed": "Speichern der Einstiegsplatzierung fehlgeschlagen. Bitte Netzwerk prüfen oder Host-Prozess neu starten.",
-			"sidebar.favoriteStar.title": "Favoritenstern in der Seitenleiste",
-			"sidebar.favoriteStar.desc": "Wählen Sie den Anzeigemodus für Favoritensterne in der Seitenleiste. Wenn ausgeblendet, bleiben Aktionen im Kontextmenü verfügbar.",
-			"sidebar.favoriteStar.all": "Alle anzeigen",
-			"sidebar.favoriteStar.favorites": "Nur Favoriten",
-			"sidebar.favoriteStar.none": "Vollständig ausblenden",
-			"archives.archiveProject": "Alle Chats in diesem Projekt archivieren",
-			"archives.archiveUngrouped": "Alle ungruppierten Chats archivieren",
-			"archives.archiveProjectDesc": "Archiviert alle {n} nicht archivierten Sitzungen in „{name}“ unabhängig vom aktuellen Filter. Sie können sie unter Archiviert wiederherstellen.",
-			"archives.archiveUngroupedDesc": "Archiviert alle {n} ungruppierten, nicht archivierten Sitzungen unabhängig vom aktuellen Filter. Sie können sie unter Archiviert wiederherstellen.",
-			"archives.tab.archived": "Archiviert",
-			"archives.tab.unarchived": "Nicht archiviert",
-			"archives.searchUnarchived": "Nicht archivierte Chats durchsuchen",
-			"archives.emptyUnarchived": "Keine nicht archivierten Sitzungen vorhanden.",
-			"archives.archiveSelected": "Archivieren",
-			"archives.openSession": "Sitzung öffnen",
-			"archives.moreActions": "Weitere Aktionen",
-			"archives.archiveSelectedDesc": "Archiviert die ausgewählten Sitzungen, einschließlich durch den aktuellen Filter ausgeblendeter Auswahlen. Sie können sie unter Archiviert einsehen und wiederherstellen.",
-			"archives.archiveSuccess": "{n} Sitzungen archiviert.",
-			"archives.archiveBatchFailed": "Stapelarchivierung fehlgeschlagen: {detail}",
-			"archives.navigationUnavailable": "Dieser Host kann die Unterhaltung beim Öffnen nicht archiviert halten. Verwenden Sie stattdessen „Wiederherstellen und öffnen“.",
-			"archives.sessionNotRetained": "Der Host hat die angeforderte Unterhaltung nicht offen gehalten. Versuchen Sie es erneut oder stellen Sie sie vor dem Öffnen wieder her.",
-			"archives.restoreOpen": "Wiederherstellen und öffnen",
-			"archives.selectedCount": "{n} ausgewählt",
-			"archives.selectionHiddenHint": "Enthält {hidden} durch den aktuellen Filter ausgeblendete Elemente; Aktionen gelten auch für diese.",
-			"archives.clearSelectionShort": "Löschen",
-			"archives.restore": "Wiederherstellen",
-			"archives.archiveTitle": "{n} Chats archivieren?",
-			"archives.deleteSelectionShort": "Löschen",
-			"archives.clearSelection": "Auswahl aufheben",
-			"group.ungrouped": "Ungruppiert",
-			"session.new": "Neue Sitzung",
-			"menu.deleteSession": "Sitzung löschen",
-			"archived.badge": "Archivierte Sitzungen",
-			"archives.title": "Archivierte Sitzungen",
-			"archives.description": "Verwalten Sie archivierte Sitzungen oder wählen Sie nicht archivierte Sitzungen für eine Stapelarchivierung aus.",
-			"archives.viewProject": "GitHub",
-			"archives.feedback": "Feedback",
-			"archives.empty": "Keine archivierten Sitzungen.",
-			"archives.emptyFiltered": "Keine Chats entsprechen Ihren Filtern.",
-			"archives.searchPlaceholder": "Archivierte Chats durchsuchen",
-			"archives.filters": "Filter",
-			"archives.sortLabel": "Sortierung",
-			"archives.viewOptions": "Ansichtsoptionen",
-			"archives.sortArchived": "Kürzlich archiviert",
-			"archives.sortUpdated": "Zuletzt aktualisiert",
-			"archives.sortCreated": "Erstellt am",
-			"archives.sortAlphabetical": "Alphabetisch",
-			"archives.projectFilter": "Nach Projekt filtern",
-			"archives.allProjects": "Alle Projekte",
-			"discovery.timeRange": "Zeitbereich",
-			"organizer.allChats": "Alle Chats",
-			"archives.sessionCount": "{n} Chats",
-			"archives.selectAllFiltered": "Alle Ergebnisse auswählen",
-			"archives.selectSession": "Chat {name} auswählen",
-			"archives.restoreSelected": "Ausgewählte wiederherstellen",
-			"archives.deleteSelected": "Ausgewählte löschen",
-			"archives.timestamp": "{date}, {time}",
-			"archives.restoreProject": "Alle Chats dieses Projekts wiederherstellen",
-			"archives.restoreUngrouped": "Alle wiederherstellen",
-			"archives.deleteProject": "Alle Chats dieses Projekts löschen",
-			"archives.deleteUngrouped": "Alle löschen",
-			"archives.projectActions": "Archivierungsaktionen für Projekt {name}",
-			"archives.ungroupedActions": "Archivierungsaktionen für ungruppierte Chats",
-			"archives.restoreSuccess": "{n} archivierte Chats wiederhergestellt.",
-			"archives.restoreBatchFailed": "Archivierte Chats konnten nicht wiederhergestellt werden: {detail}",
-			"archives.deleteSelectedTitle": "Ausgewählte archivierte Chats löschen",
-			"archives.deleteSelectedDesc": "Dadurch werden die ausgewählten {n} archivierten Chats, ihre Subagenten (einschließlich noch laufender) und ihre Aufzeichnungen dauerhaft gelöscht. Andere Chats sind nicht betroffen. Dies kann nicht rückgängig gemacht werden.",
-			"archives.deleteSelectedConfirm": "Ausgewählte Chats löschen",
-			"archives.deleteProjectTitle": "Archivierte Chats in {name} löschen",
-			"archives.deleteProjectDesc": "Dadurch werden die {n} archivierten Chats in {name}, ihre Subagenten und ihre Aufzeichnungen dauerhaft gelöscht. Das Projektverzeichnis und nicht archivierte Chats sind nicht betroffen. Dies kann nicht rückgängig gemacht werden.",
-			"archives.deleteProjectConfirm": "Alle Projekt-Chats löschen",
-			"archives.deleteUngroupedTitle": "Ungruppierte archivierte Chats löschen",
-			"archives.deleteUngroupedDesc": "Dadurch werden die {n} ungruppierten archivierten Chats, ihre Subagenten und ihre Aufzeichnungen dauerhaft gelöscht. Andere Projekte und nicht archivierte Chats sind nicht betroffen. Dies kann nicht rückgängig gemacht werden.",
-			"archives.deleteUngroupedConfirm": "Alle ungruppierten Chats löschen",
-			"archives.deleteBatchPending": "Archivierte Chats werden gelöscht…",
-			"archives.deleteSuccess": "{n} archivierte Chats gelöscht.",
-			"archives.deleteSuccessWithSkipped": "{deleted} archivierte Chats gelöscht und {skipped} veraltete Archiveinträge nicht mehr existierender Sitzungen bereinigt.",
-			"archives.deleteSkipped": "{n} veraltete Archiveinträge nicht mehr existierender Sitzungen bereinigt.",
-			"archives.deletePartial": "{deleted} Chats gelöscht und {skipped} veraltete Einträge bereinigt; {failed} konnten nicht gelöscht werden: {detail}",
-			"archives.unarchiveUnknown": "Diese Sitzung existiert nicht mehr und kann nicht dearchiviert werden.",
-			"archives.unarchiveFailed": "Sitzung konnte nicht dearchiviert werden: {detail}",
-			"archives.archiveUnknown": "Diese Sitzung existiert nicht mehr und kann nicht archiviert werden.",
-			"archives.archiveFailed": "Sitzung konnte nicht archiviert werden: {detail}",
-			"archives.archiveActive": "Diese Unterhaltung wird noch ausgeführt ({kinds}).",
-			"archiveActive.title": "Stoppen und archivieren",
-			"archiveActive.desc": "„{name}“ hat noch laufende Arbeiten: {kinds}. Beim Archivieren werden diese zuerst gestoppt.",
-			"archiveActive.confirm": "Stoppen und archivieren",
-			"archives.forkFailed": "Sitzung konnte nicht verzweigt werden: {detail}",
-			"deleteSession.title": "Sitzung löschen",
-			"deleteSession.confirmTitle": "Sitzung löschen?",
-			"deleteSession.desc": "Dadurch wird die Sitzung „{name}“, ihre Subagenten (einschließlich noch laufender) und alle ihre Aufzeichnungen (Unterhaltung, Statistiken, Cache) dauerhaft gelöscht. Dies kann nicht rückgängig gemacht werden.",
-			"deleteSession.pending": "Sitzung wird gelöscht…",
-			"deleteSession.unknown": "Diese Sitzung existiert nicht mehr oder wurde bereits gelöscht.",
-			"deleteSession.failed": "Sitzung konnte nicht gelöscht werden: {detail}",
-			"menu.archiveWorkspace": "Arbeitsbereich archivieren",
-			"menu.copyWorkspacePath": "Ordnerpfad kopieren",
-			"menu.openInExplorer": "Ordner öffnen",
-			"menu.moveSession": "In Arbeitsbereich verschieben",
-			"moveSession.noOtherWorkspaces": "Keine anderen Arbeitsbereiche verfügbar",
-			"moveSession.success": "Sitzung erfolgreich nach „{name}“ verschoben",
-			"archiveWorkspace.title": "{n} Unterhaltungen archivieren?",
-			"archiveWorkspace.desc": "Dadurch werden alle Unterhaltungen in „{name}“ archiviert. Sie finden sie später unter Archivierte Sitzungen wieder.",
-			"archiveWorkspace.confirm": "Alle archivieren",
-			"archiveWorkspace.pending": "Unterhaltungen werden archiviert…",
-			"archives.collapseAll": "Alle einklappen",
-			"archives.expandAll": "Alle ausklappen",
-			"date.ymd": "{d}.{m}.{y}",
-		};
-
-		const pt = {
-			...organizerPt, ...discoveryPt,
-			"locale.language": "pt",
-			"service.unavailable": "O serviço ainda não está pronto. Por favor, tente novamente.",
-			"common.close": "Fechar",
-			"entry.location.title": "Localização do acesso",
-			"entry.location.desc": "Escolha onde exibir o acesso (pelo menos um é mantido para não perder o acesso ao painel).",
-			"entry.location.both": "Ambos",
-			"entry.location.sidebar": "Apenas barra lateral",
-			"entry.location.settings": "Apenas configurações",
-			"entry.location.saveFailed": "Falha ao salvar a localização do acesso. Verifique sua rede ou reinicie o processo do host.",
-			"sidebar.favoriteStar.title": "Estrela de favoritos na barra lateral",
-			"sidebar.favoriteStar.desc": "Escolha o modo de exibição das estrelas de favoritos na barra lateral. Quando ocultadas, as ações continuam disponíveis no menu de contexto.",
-			"sidebar.favoriteStar.all": "Mostrar tudo",
-			"sidebar.favoriteStar.favorites": "Apenas favoritos",
-			"sidebar.favoriteStar.none": "Ocultar tudo",
-			"archives.archiveProject": "Arquivar todas as conversas deste projeto",
-			"archives.archiveUngrouped": "Arquivar todas as conversas não agrupadas",
-			"archives.archiveProjectDesc": "Arquiva todas as {n} sessões não arquivadas em “{name}”, independentemente do filtro atual. Você pode restaurá-las em Arquivadas.",
-			"archives.archiveUngroupedDesc": "Arquiva todas as {n} sessões não agrupadas e não arquivadas, independentemente do filtro atual. Você pode restaurá-las em Arquivadas.",
-			"archives.tab.archived": "Arquivadas",
-			"archives.tab.unarchived": "Não arquivadas",
-			"archives.searchUnarchived": "Pesquisar conversas não arquivadas",
-			"archives.emptyUnarchived": "Nenhuma sessão não arquivada.",
-			"archives.archiveSelected": "Arquivar",
-			"archives.openSession": "Abrir sessão",
-			"archives.moreActions": "Mais ações",
-			"archives.archiveSelectedDesc": "Arquiva as sessões selecionadas, incluindo seleções ocultas pelo filtro atual. Você pode visualizá-las e restaurá-las em Arquivadas.",
-			"archives.archiveSuccess": "{n} sessões arquivadas.",
-			"archives.archiveBatchFailed": "Falha no arquivamento em lote: {detail}",
-			"archives.navigationUnavailable": "Este host não pode manter a conversa arquivada ao abri-la. Use “Restaurar e abrir”.",
-			"archives.sessionNotRetained": "O host não manteve a conversa solicitada aberta. Tente novamente ou restaure-a antes de abrir.",
-			"archives.restoreOpen": "Restaurar e abrir",
-			"archives.selectedCount": "{n} selecionados",
-			"archives.selectionHiddenHint": "Inclui {hidden} ocultos pelo filtro atual; as ações também se aplicam a eles.",
-			"archives.clearSelectionShort": "Limpar",
-			"archives.restore": "Restaurar",
-			"archives.archiveTitle": "Arquivar {n} conversas?",
-			"archives.deleteSelectionShort": "Excluir",
-			"archives.clearSelection": "Limpar seleção",
-			"group.ungrouped": "Sem grupo",
-			"session.new": "Nova sessão",
-			"menu.deleteSession": "Excluir sessão",
-			"archived.badge": "Sessões arquivadas",
-			"archives.title": "Sessões arquivadas",
-			"archives.description": "Gerencie sessões arquivadas ou selecione sessões não arquivadas para arquivamento em lote.",
-			"archives.viewProject": "GitHub",
-			"archives.feedback": "Problemas",
-			"archives.empty": "Nenhuma sessão arquivada.",
-			"archives.emptyFiltered": "Nenhuma conversa corresponde aos seus filtros.",
-			"archives.searchPlaceholder": "Pesquisar conversas arquivadas",
-			"archives.filters": "Filtros",
-			"archives.sortLabel": "Ordenar por",
-			"archives.viewOptions": "Opções de exibição",
-			"archives.sortArchived": "Arquivado recentemente",
-			"archives.sortUpdated": "Última atualização",
-			"archives.sortCreated": "Data de criação",
-			"archives.sortAlphabetical": "Alfabético",
-			"archives.projectFilter": "Filtrar por projeto",
-			"archives.allProjects": "Todos os projetos",
-			"discovery.timeRange": "Intervalo de datas",
-			"organizer.allChats": "Todas as conversas",
-			"archives.sessionCount": "{n} conversas",
-			"archives.selectAllFiltered": "Selecionar todos os resultados",
-			"archives.selectSession": "Selecionar conversa {name}",
-			"archives.restoreSelected": "Restaurar selecionados",
-			"archives.deleteSelected": "Excluir selecionados",
-			"archives.timestamp": "{date}, {time}",
-			"archives.restoreProject": "Restaurar todas as conversas deste projeto",
-			"archives.restoreUngrouped": "Restaurar tudo",
-			"archives.deleteProject": "Excluir todas as conversas deste projeto",
-			"archives.deleteUngrouped": "Excluir tudo",
-			"archives.projectActions": "Ações de arquivamento para o projeto {name}",
-			"archives.ungroupedActions": "Ações de arquivamento para conversas não agrupadas",
-			"archives.restoreSuccess": "{n} conversas arquivadas restauradas.",
-			"archives.restoreBatchFailed": "Não foi possível restaurar as conversas arquivadas: {detail}",
-			"archives.deleteSelectedTitle": "Excluir conversas arquivadas selecionadas",
-			"archives.deleteSelectedDesc": "Isso excluirá permanentemente as {n} conversas arquivadas selecionadas, seus subagentes (incluindo os ainda em execução) e seus registros. Outras conversas não são afetadas. Esta ação não pode ser desfeita.",
-			"archives.deleteSelectedConfirm": "Excluir conversas selecionadas",
-			"archives.deleteProjectTitle": "Excluir conversas arquivadas em {name}",
-			"archives.deleteProjectDesc": "Isso excluirá permanentemente as {n} conversas arquivadas em {name}, seus subagentes e seus registros. O diretório do projeto e as conversas não arquivadas não são afetados. Esta ação não pode ser desfeita.",
-			"archives.deleteProjectConfirm": "Excluir todas as conversas do projeto",
-			"archives.deleteUngroupedTitle": "Excluir conversas arquivadas não agrupadas",
-			"archives.deleteUngroupedDesc": "Isso excluirá permanentemente as {n} conversas arquivadas não agrupadas, seus subagentes e seus registros. Outros projetos e conversas não arquivadas não são afetados. Esta ação não pode ser desfeita.",
-			"archives.deleteUngroupedConfirm": "Excluir todas as conversas não agrupadas",
-			"archives.deleteBatchPending": "Excluindo conversas arquivadas…",
-			"archives.deleteSuccess": "{n} conversas arquivadas excluídas.",
-			"archives.deleteSuccessWithSkipped": "{deleted} conversas arquivadas excluídas e {skipped} registros de arquivo obsoletos limpos para sessões que não existem mais.",
-			"archives.deleteSkipped": "{n} registros de arquivo obsoletos limpos para sessões que não existem mais.",
-			"archives.deletePartial": "{deleted} conversas excluídas e {skipped} registros obsoletos limpos; {failed} não puderam ser excluídas: {detail}",
-			"archives.unarchiveUnknown": "Esta sessão não existe mais, portanto não pode ser desarquivada.",
-			"archives.unarchiveFailed": "Não foi possível desarquivar a sessão: {detail}",
-			"archives.archiveUnknown": "Esta sessão não existe mais, portanto não pode ser arquivada.",
-			"archives.archiveFailed": "Não foi possível arquivar a sessão: {detail}",
-			"archives.archiveActive": "Esta conversa ainda está em execução ({kinds}).",
-			"archiveActive.title": "Parar e arquivar",
-			"archiveActive.desc": "“{name}” ainda tem trabalho em andamento: {kinds}. O arquivamento interromperá esse trabalho primeiro.",
-			"archiveActive.confirm": "Parar e arquivar",
-			"archives.forkFailed": "Não foi possível bifurcar a sessão: {detail}",
-			"deleteSession.title": "Excluir sessão",
-			"deleteSession.confirmTitle": "Excluir sessão?",
-			"deleteSession.desc": "Isso excluirá permanentemente a sessão “{name}”, seus subagentes (incluindo os ainda em execução) e todos os seus registros (conversa, estatísticas, cache). Esta ação não pode ser desfeita.",
-			"deleteSession.pending": "Excluindo sessão…",
-			"deleteSession.unknown": "Esta sessão não existe mais ou já foi excluída.",
-			"deleteSession.failed": "Não foi possível excluir a sessão: {detail}",
-			"menu.archiveWorkspace": "Arquivar espaço de trabalho",
-			"menu.copyWorkspacePath": "Copiar caminho da pasta",
-			"menu.openInExplorer": "Abrir pasta",
-			"menu.moveSession": "Mover para espaço de trabalho",
-			"moveSession.noOtherWorkspaces": "Nenhum outro espaço de trabalho disponível",
-			"moveSession.success": "Sessão movida com sucesso para “{name}”",
-			"archiveWorkspace.title": "Arquivar {n} conversas?",
-			"archiveWorkspace.desc": "Isso arquivará todas as conversas em “{name}”. Você poderá encontrá-las mais tarde em Sessões arquivadas.",
-			"archiveWorkspace.confirm": "Arquivar tudo",
-			"archiveWorkspace.pending": "Arquivando conversas…",
-			"archives.collapseAll": "Recolher tudo",
-			"archives.expandAll": "Expandir tudo",
-			"date.ymd": "{d}/{m}/{y}",
-		};
-		//#endregion
-		//#region lib/types/client/index.js
-		/** Dictionary namespace owned by this plugin. */
-		const NS = "archive-manager-workspace";
-		/**
-		* 不 wait uiWorkspace：等它会让官方先占侧栏，删除菜单出不来。
-		* 导航仍在运行时 get("uiWorkspace")。插槽生命周期用 slots.inject。
-		*/
-		const inject = [
-			"slots",
-			"sessions",
-			"workspaces",
-			"locale",
-			"remote",
-			"typert"
-		];
-		/** Preserve the receiver required by alpha-era observable stores. */
-		function bindObservable<T>(source: Observable<T>) {
-			return {
-				getSnapshot: source.getSnapshot.bind(source),
-				subscribe: source.subscribe.bind(source)
-			};
-		}
-		/**
-		* Plugin body: mount the archive-manager Remote contribution, then
-		* register the workspace browser. `$mount` must complete before the
-		* injected actions can reach `ctx.remote.workspaceRegistry`, so the
-		* plugin applies asynchronously and returns a disposer that unmounts the
-		* contribution (the slot registrations and dictionaries are
-		* effect-scoped inside `applyWorkspaceBrowser`).
-		* @param ctx - client root context.
-		*/
-		/** 单条恢复走官方 `workspaces.unarchiveSession`，由宿主回写客户端归档快照。 */
-		function createUnarchiveSession(workspaces: Workspaces) {
-			return async (sessionId: string) => {
-				if (typeof workspaces?.unarchiveSession !== "function") throw new Error("archive-manager: host unarchiveSession is unavailable");
-				await workspaces.unarchiveSession(sessionId);
-			};
-		}
-		/** 设置页/侧栏批量归档：走统一串行循环，单条官方错误留下并继续。 */
-		async function archiveSessionsViaOfficial(workspaces: Workspaces, sessionIds: readonly string[], refresh?: () => Promise<unknown>) {
-			const before = new Set(workspaces.list?.getSnapshot?.()?.archivedSessionIds ?? []);
-			const batch = await runSessionBatch(sessionIds, async (sessionId) => {
-				try {
-					await workspaces.archiveSession(sessionId);
-				} catch (reason) {
-					if (reason !== null && typeof reason === "object" && activeSessionActivity(reason) !== undefined && typeof record(reason).sessionId !== "string") Object.assign(reason, { sessionId });
-					throw reason;
-				}
-				return true;
-			}, { refresh });
-			const archivedSessionIds = [...(workspaces.list?.getSnapshot?.()?.archivedSessionIds ?? [])];
-			const succeeded = new Set(batch.succeeded);
-			return {
-				archivedSessionIds,
-				archivedSessionIdsAdded: archivedSessionIds.filter((id) => succeeded.has(id) && !before.has(id)),
-				failures: batch.failures,
-			};
-		}
-		/** 设置页批量恢复：走同一串行循环，单条失败留下并继续。 */
-		async function unarchiveSessionsViaOfficial(workspaces: Workspaces, sessionIds: readonly string[], refresh?: () => Promise<unknown>, unarchive?: (id: string) => Promise<unknown>) {
-			const before = new Set(workspaces.list?.getSnapshot?.()?.archivedSessionIds ?? []);
-			const run = typeof unarchive === "function" ? unarchive : (id: string) => workspaces.unarchiveSession?.(id);
-			const batch = await runSessionBatch(sessionIds, async (sessionId) => {
-				await run(sessionId);
-				return true;
-			}, { refresh });
-			const archivedSessionIds = [...(workspaces.list?.getSnapshot?.()?.archivedSessionIds ?? [])];
-			const after = new Set(archivedSessionIds);
-			const succeeded = new Set(batch.succeeded);
-			return {
-				archivedSessionIds,
-				unarchivedSessionIds: [...before].filter((id) => succeeded.has(id) && !after.has(id)),
-				failures: batch.failures,
-			};
-		}
-		/**
-		 * 移动会话二级子菜单几何定位与视口防溢出算法（Issue #102）。
-		 *
-		 * 核心原则：
-		 * 1. 废除使用静态上限常量（如 360px）直接参与越界检测与向上平移，必须基于 DOM 测量或项数预估的实际高度；
-		 * 2. 默认向下展开：与触发菜单项顶部平齐（top = triggerRect.top - 4）；
-		 * 3. 当向下空间不足时，优先向上翻转并让子菜单底边与触发项底边对齐（top = triggerRect.bottom + 4 - actualHeight），
-		 *    确保鼠标从触发项水平划入时永不发生垂直脱离或出现空白断层；
-		 * 4. 仅当视口极端扁平时，才贴合视口边界，并通过 maxHeight 与 overflow-y 保证内容可滚动访问。
-		 */
-		interface SubmenuPositionOptions {
-			triggerRect: { top: number; bottom: number; left: number; right: number };
-			viewport: { width: number; height: number };
-			itemCount: number;
-			measuredHeight?: number;
-			/** DOM 实测宽度：二级菜单宽度随内容变化（CSS 160~280px），水平翻转必须用实测值 */
-			measuredWidth?: number;
-		}
-
-		/** 二级菜单未测量前的宽度兜底值，与 CSS min/max 区间中位对齐 */
-		const DEFAULT_SUBMENU_WIDTH = 220;
-
-		function computeSubmenuPosition({ triggerRect, viewport, itemCount, measuredHeight, measuredWidth }: SubmenuPositionOptions): { top: number; left: number; maxHeight: number; side: "right" | "left" } {
-			const winWidth = viewport.width;
-			const winHeight = viewport.height;
-			const menuWidth = typeof measuredWidth === "number" && measuredWidth > 0
-				? Math.min(280, Math.max(160, measuredWidth))
-				: DEFAULT_SUBMENU_WIDTH;
-
-			const maxAvailableHeight = Math.max(200, winHeight - 24);
-			const targetMaxHeight = Math.min(520, maxAvailableHeight);
-
-			// 预估高度：无项时空提示约 44px；有项时宿主原生行高 34px（menu .item min-height:34px、gap:0、上下内边距各 4px）
-			const estimatedHeight = itemCount === 0 ? 44 : 34 * itemCount + 8;
-			const actualHeight = Math.min(targetMaxHeight, Math.max(20, typeof measuredHeight === "number" && measuredHeight > 0 ? measuredHeight : estimatedHeight));
-
-			// 水平位置：优先右侧，右侧空间不足时翻转到左侧（side 供悬停桥接条镜像定位）
-			let left = triggerRect.right + 2;
-			let side: "right" | "left" = "right";
-			if (left + menuWidth > winWidth - 10) {
-				left = Math.max(10, triggerRect.left - menuWidth - 4);
-				side = "left";
-			}
-
-			// 垂直位置：
-			// 1. 优先向下展开（与触发项顶部对齐）
-			let top = triggerRect.top - 4;
-			if (top + actualHeight > winHeight - 10) {
-				// 2. 向下空间不足时，向上翻转：底边对齐触发按钮底边
-				const flippedTop = triggerRect.bottom + 4 - actualHeight;
-				if (flippedTop >= 10) {
-					top = flippedTop;
-				} else {
-					// 3. 上下双向均不足（极矮窗口）：贴近屏幕底部兜底
-					top = Math.max(10, winHeight - actualHeight - 10);
-				}
-			}
-			if (top < 10) top = 10;
-
-			// maxHeight 必须服从 top 之后真正剩下的空间，否则极矮窗口里元素底部会越界
-			const maxHeight = Math.min(targetMaxHeight, Math.max(60, winHeight - 10 - top));
-
-			return { top, left, maxHeight, side };
-		}
-		/**
-		 * 记住二级菜单的实测尺寸：悬停、滚动、窗口变化后的重算必须沿用真实值，
-		 * 一旦退回估算宽度，靠右边缘的菜单会从「翻到左侧」跳回「右侧溢出」。
-		 */
-		function mergeSubmenuMeasurement(
-			previous: { height?: number; width?: number },
-			height?: number,
-			width?: number
-		): { height?: number; width?: number } {
-			return {
-				height: typeof height === "number" && height > 0 ? height : previous.height,
-				width: typeof width === "number" && width > 0 ? width : previous.width
-			};
-		}
-		/**
-		 * 移动会话二级子菜单：容器直接使用宿主 MenuSurface 原语，行优先使用宿主 MenuItemButton。
-		 * 材质、毛玻璃、锚点与 macOS 底衬全部交给宿主维护，插件只负责定位、滚动与交互回调，
-		 * 这样宿主或主题（如 Codex UI）升级时二级菜单会自动跟随一级菜单，不需要克隆父级 DOM。
-		 */
-		function MoveSubmenu({ surfaceRef, submenuId, pos, workspaces, moving, t, onSelect, onEnter, onLeave }: {
-			surfaceRef: { current: HTMLDivElement | null };
-			submenuId: string;
-			pos: { top: number; left: number; maxHeight: number; side: "right" | "left" };
-			workspaces: readonly { workspaceId: string; title?: string | null; path?: string | null }[];
-			moving: boolean;
-			t: Translate;
-			onSelect(workspaceId: string, title: string): void;
-			onEnter(): void;
-			onLeave(): void;
-		}) {
-			const Surface = _deepseek_ai_dsh_client_ui_primitives.MenuSurface;
-			const Item = _deepseek_ai_dsh_client_ui_primitives.MenuItemButton;
-			// 宿主原语缺失时整条菜单不显示，不做自绘降级
-			if (!hasMoveMenuPrimitives()) return null;
-			const rows = workspaces.length === 0
-				? (0, react_jsx_runtime.jsx)("div", { className: "dsham_moveSubmenuEmpty", children: t("moveSession.noOtherWorkspaces") })
-				: workspaces.map((ws) => {
-					const wsTitle = ws.title || ws.path || ws.workspaceId;
-					const wsIcon = (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconFolderCloseMedium, { size: 14, "aria-hidden": true });
-					const wsLabel = (0, react_jsx_runtime.jsx)("span", {
-						style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 },
-						children: wsTitle
-					});
-
-					return (0, react_jsx_runtime.jsx)(Item, {
-						icon: wsIcon,
-						disabled: moving,
-						onSelect: () => onSelect(ws.workspaceId, wsTitle),
-						children: wsLabel
-					}, ws.workspaceId);
-				});
-
-			return (0, react_jsx_runtime.jsx)(Surface, {
-				ref: surfaceRef,
-				id: submenuId,
-				className: "dsham_moveSubmenu",
-				role: "menu",
-				"aria-label": t("menu.moveSession"),
-				"data-dsham-move-submenu": "true",
-				"data-dsham-side": pos.side,
-				onPointerDown: (e: { stopPropagation(): void }) => {
-					e.stopPropagation();
-				},
-				onMouseDown: (e: { stopPropagation(): void }) => {
-					e.stopPropagation();
-				},
-				onMouseEnter: onEnter,
-				onMouseLeave: onLeave,
-				style: { top: pos.top, left: pos.left, maxHeight: pos.maxHeight },
-				children: rows
-			});
-		}
-
-		async function apply(ctx: ClientContext) {
-			// 先挂侧栏和设置页，再等 Remote；否则官方侧栏会一直占着，菜单里没有删除。
-			applyWorkspaceBrowser(ctx);
-			const remote = ctx.get("remote");
-			let disposeRemote: () => void | Promise<void> = () => {};
-			if (remote !== void 0) disposeRemote = await remote.$mount(ARCHIVE_MANAGER_REMOTE);
-			return async () => {
-				await disposeRemote();
-			};
-		}
-		/**
-		* 等待声明后覆盖侧栏，并注册归档设置页；首页选择器保持官方注册。
-		* @param ctx - 客户端根上下文。
-		*/
-		function applyWorkspaceBrowser(ctx: ClientContext) {
-			ctx.effect(() => ctx.locale.register(NS, {
-				zh,
-				en,
-				ja,
-				es,
-				fr,
-				de,
-				ru,
-				pt
-			}), "dsh-archive-manager: dictionaries");
-			// 侧栏先注册；导航适配在客户端 effect 中绑定。客户端门面没有 inject。
-			const uiWorkspaceAt = () => ctx.get("uiWorkspace");
-			const archiveViewState = {};
-			let archiveNavigation: ReturnType<typeof allowArchivedNavigation> | undefined;
-			const attachArchiveNavigation = (navigation: NavigationSource | undefined) => {
-				archiveNavigation = allowArchivedNavigation(navigation, ctx.sessions, ctx.workspaces, {
-					onOpened: () => ctx.get("layout")?.selectPanel(null),
-					beginNavigation: () => ctx.get("layout")?.beginNavigation?.()
-				});
-				return () => archiveNavigation?.dispose();
-			};
-			ctx.effect(() => attachArchiveNavigation(uiWorkspaceAt()), "archive-manager: explicit archived navigation");
-			const openConversation = (sessionId: string) => {
-				if (archiveNavigation === undefined) throw new ArchiveNavigationError("navigationUnavailable");
-				sidebarReveal.request(sessionId);
-				return archiveNavigation.open(sessionId);
-			};
-			const focusSessionWorkspace = async (sessionId: string) => {
-				ctx.get("layout")?.beginNavigation?.();
-				sidebarReveal.request(sessionId);
-			};
-			const refreshSessionList = async () => {
-				if (typeof ctx.sessions.refresh !== "function") return null;
-				try {
-					await refreshCacheLists();
-					return null;
-				} catch (error) {
-					console.warn("archive-manager: restored archived sessions but session list refresh failed:", error);
-					return error instanceof Error ? error.message : String(error);
-				}
-			};
-			const unarchiveOne = createUnarchiveSession(ctx.workspaces);
-			const registryCall = async <K extends keyof RegistryCalls>(method: K, ...args: Parameters<RegistryCalls[K]>): Promise<Awaited<ReturnType<RegistryCalls[K]>>> => {
-                const registry = ctx.get("remote.workspaceRegistry");
-                if (!registry || typeof registry[method] !== "function") throw new Error(ctx.locale.bind(NS)("service.unavailable"));
-                // 映射类型索引后的联合无法保留参数与返回值关联；断言只放在这一个分发边界。
-                const call = registry[method] as (...input: Parameters<RegistryCalls[K]>) => Promise<RemoteResult<Awaited<ReturnType<RegistryCalls[K]>>>>;
-                const result = await call.apply(registry, args);
-                if (!result.ok) throw new Error(result.error.message);
-                return result.value;
-            };
-            const diagnoseOrphanSubagents: RegistryCalls["diagnoseOrphanSubagents"] = () => registryCall("diagnoseOrphanSubagents");
-            const diagnoseSessionCaches: RegistryCalls["diagnoseSessionCaches"] = () => registryCall("diagnoseSessionCaches");
-            const rebuildSessionCaches: RegistryCalls["rebuildSessionCaches"] = input => registryCall("rebuildSessionCaches", input);
-            const refreshCacheLists = async () => {
-                if (typeof ctx.sessions.refresh !== "function") throw new Error("Official session list refresh is unavailable");
-                const outcome = await ctx.sessions.refresh();
-                const sessions = ctx.sessions as unknown as {
-                    manager?: { listState?: string; listError?: unknown };
-                    listState?: string;
-                    listError?: unknown;
-                    list?: { getSnapshot?: () => { state?: string; error?: unknown; phase?: string } };
-                };
-                const manager = sessions.manager;
-                if (manager?.listState === "error" && manager.listError) {
-                    throw new Error(errorMessage(manager.listError));
-                }
-                if (sessions.listState === "error" && sessions.listError) {
-                    throw new Error(errorMessage(sessions.listError));
-                }
-                const snapshot = sessions.list?.getSnapshot?.();
-                if (snapshot?.state === "error" && snapshot.error) {
-                    throw new Error(errorMessage(snapshot.error));
-                }
-                if (outcome && typeof outcome === "object" && "ok" in outcome && (outcome as { ok: boolean }).ok === false) {
-                    throw new Error(errorMessage((outcome as { error?: unknown }).error ?? "Session list refresh failed"));
-                }
-            };
-            const cleanOrphanSubagents: RegistryCalls["cleanOrphanSubagents"] = (input = {}) => registryCall("cleanOrphanSubagents", input ?? {});
-            const searchArchivedContent: RegistryCalls["searchArchivedContent"] = input => registryCall("searchArchivedContent", input);
-            const searchSessionContent: RegistryCalls["searchSessionContent"] = input => registryCall("searchSessionContent", input);
-            const previewArchivedSession: RegistryCalls["previewArchivedSession"] = input => registryCall("previewArchivedSession", input);
-            const previewSession: RegistryCalls["previewSession"] = input => registryCall("previewSession", input);
-            const exportSessionMarkdown: RegistryCalls["exportSessionMarkdown"] = input => registryCall("exportSessionMarkdown", input);
-            const favoriteSessions = () => registryCall("favoriteSessions");
-            const setSessionFavorite: RegistryCalls["setSessionFavorite"] = input => registryCall("setSessionFavorite", input);
-            /** 主界面星标与归档面板共用的收藏存储；读写仍然回到上面两个注册表方法。 */
-            const favoriteRowStore = createFavoriteRowStore();
-            favoriteRowStore.bind({ favoriteSessions, setSessionFavorite });
-            let sidebarController: ReturnType<typeof setupSidebarEntry> | undefined;
-            /** 视图选项里的「只看收藏」开关：状态存本地，可见性每次重算。 */
-            const favoritesOnly = setupWorkspaceFavoritesOnly(ctx, favoriteRowStore, () => ctx.locale.bind(NS), () => sidebarController?.getSidebarFavoriteStarMode?.() ?? (sidebarController?.isSidebarFavoriteStarEnabled() ?? true));
-            ctx.effect(() => () => favoritesOnly.dispose(), "archive-manager: favorites only filter");
-            const organizeBatch = createSessionOrganizer({
-				workspaces: ctx.workspaces.list, sessions: ctx.sessions.list,
-				archive: (id) => ctx.workspaces.archiveSession(id), restore: async (id) => { await unarchiveOne(id); return undefined; },
-				deleteOne: async (id) => {
-					const registry = ctx.get("remote.workspaceRegistry");
-					if (!registry) throw new Error(ctx.locale.bind(NS)("service.unavailable"));
-					const result = await registry.deleteSession(id);
-					if (!result.ok) throw new Error(result.error.message);
-				},
-				getFavorites: favoriteSessions, refresh: () => ctx.sessions.refresh?.(), currentSessionId
-			});
-			const unarchiveSession = async (sessionId: string) => {
-				await unarchiveOne(sessionId);
-				await refreshSessionList();
-			};
-			const deleteSession = async (sessionId: string) => {
-				const registry = ctx.get("remote.workspaceRegistry");
-				if (registry === void 0) throw new Error("archive-manager remote service is unavailable");
-				const result = await registry.deleteSession(sessionId);
-				if (!result.ok) throw new Error(result.error.message);
-				await refreshSessionList();
-			};
-			const moveSession = async (sessionId: string, targetWorkspaceId: string) => {
-				const registry = ctx.get("remote.workspaceRegistry");
-				if (registry === void 0) throw new Error("archive-manager remote service is unavailable");
-				const result = await registry.moveSessionToWorkspace({ sessionId, targetWorkspaceId });
-				if (!result.ok) throw new Error(result.error?.message || "move failed");
-				await refreshSessionList();
-				return result.value;
-			};
-			const archiveSessions = async (sessionIds: string[]) => archiveSessionsViaOfficial(ctx.workspaces, sessionIds, refreshSessionList);
-			const unarchiveSessions = async (target: BatchTarget) => {
-				const snapshot = ctx.workspaces.list?.getSnapshot?.() ?? { archivedSessionIds: [], items: [] };
-				const sessionIds = deriveArchivedBatchIds(snapshot.archivedSessionIds, snapshot.items, target);
-				return unarchiveSessionsViaOfficial(ctx.workspaces, sessionIds, refreshSessionList, unarchiveOne);
-			};
-			const deleteArchivedSessions = async (target: BatchTarget) => {
-				const registry = ctx.get("remote.workspaceRegistry");
-				if (registry === void 0) throw new Error("archive-manager remote service is unavailable");
-				const result = await registry.deleteArchivedSessions(target);
-				if (!result.ok) throw new Error(result.error.message);
-				const refreshError = await refreshSessionList();
-				return { ...result.value, refreshError };
-			};
-			const archivedSessionMetadata = async () => {
-				const registry = ctx.get("remote.workspaceRegistry");
-				if (registry === void 0) throw new Error("archive-manager remote service is unavailable");
-				const result = await registry.archivedSessionMetadata();
-				if (!result.ok) throw new Error(result.error.message);
-				return result.value;
-			};
-			const sessionMenuSlot = "sidebar.workspaces.session.menu.item";
-			let deleteTarget: { sessionId: string; title: string } | null = null;
-			const deleteListeners = new Set<() => void>();
-			const publishDeleteTarget = (next: { sessionId: string; title: string } | null) => {
-				deleteTarget = next;
-				for (const listener of deleteListeners) listener();
-			};
-			function useDeleteRequest() {
-				return react.useSyncExternalStore(
-					(listener: () => void) => {
-						deleteListeners.add(listener);
-						return () => { deleteListeners.delete(listener); };
-					},
-					() => deleteTarget,
-					() => deleteTarget
-				);
-			}
-			/**
-			 * 两个会话菜单项共用同一份判定：只有当原生上下文菜单真正成功挂载就绪时，
-			 * slot 版条目才让位给原生注册，彻底避免「原生因时序未挂载、slot 盲目 return null」导致操作蒸发。
-			 */
-			let isNativeSessionMenuMounted = false;
-			const hasNativeContextMenus = () => hasNativeContextMenuService((name) => {
-				try {
-					return (ctx.get?.(name) as unknown) ?? (ctx as unknown as Record<string, unknown>)[name];
-				} catch {
-					return undefined;
-				}
-			});
-			const shouldSlotYieldToNative = () => isNativeSessionMenuMounted && hasNativeContextMenus();
-			function DeleteSessionMenuItem({ sessionId, displayTitle: title, useMenuOpenState, t }: { sessionId: string; displayTitle: string; useMenuOpenState: () => readonly [boolean, (open: boolean) => void]; t: Translate }) {
-				if (shouldSlotYieldToNative()) return null;
-				const [, setMenuOpen] = useMenuOpenState();
-				const Item = _deepseek_ai_dsh_client_ui_primitives.MenuItemButton;
-				const icon = (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconTrashOutlineRegular, { size: 14 });
-				const onSelect = () => {
-					setMenuOpen(false);
-					publishDeleteTarget({ sessionId, title });
-				};
-				if (typeof Item === "function") return (0, react_jsx_runtime.jsx)(Item, { danger: true, icon, onSelect, children: t("menu.deleteSession") });
-				return (0, react_jsx_runtime.jsx)("button", { type: "button", role: "menuitem", onClick: onSelect, children: t("menu.deleteSession") });
-			}
-			/**
-			 * 会话「…」菜单里的收藏行：星标本身只在悬停时出现，键盘用户靠这一行收藏。
-			 * 读写走同一份 favoriteRow 存储，和标题左侧的星完全同步。
-			 */
-			function FavoriteMenuItem({ sessionId, favoriteRow, useMenuOpenState, t }: { sessionId: string; favoriteRow: FavoriteRowStore; useMenuOpenState: () => readonly [boolean, (open: boolean) => void]; t: Translate }) {
-				if (shouldSlotYieldToNative()) return null;
-				const [, setMenuOpen] = useMenuOpenState();
-				const state = (0, react.useSyncExternalStore)(favoriteRow.subscribe, favoriteRow.getSnapshot);
-				const favorited = state.ready && state.ids.has(sessionId);
-				const onSelect = () => {
-					setMenuOpen(false);
-					void favoriteRow.toggle(sessionId);
-				};
-				const Item = _deepseek_ai_dsh_client_ui_primitives.MenuItemButton;
-				const icon = (0, react_jsx_runtime.jsx)("svg", { viewBox: "0 0 16 16", width: 16, height: 16, fill: favorited ? "currentColor" : "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinejoin: "round", "aria-hidden": true, children: (0, react_jsx_runtime.jsx)("path", { d: STAR_PATH }) });
-				const label = t(favorited ? "organizer.unfavorite" : "organizer.favorite");
-				if (typeof Item === "function") return (0, react_jsx_runtime.jsx)(Item, { icon, onSelect, children: label });
-				return (0, react_jsx_runtime.jsx)("button", { type: "button", role: "menuitem", onClick: onSelect, children: label });
-			}
-			let globalToast: { text: string; tone?: "success" | "danger"; seq: number } | null = null;
-			const toastListeners = new Set<() => void>();
-			function showToast(text: string, tone: "success" | "danger" = "success") {
-				globalToast = { text, tone, seq: Date.now() };
-				for (const listener of toastListeners) listener();
-			}
-			function GlobalToastOverlay() {
-				const toast = react.useSyncExternalStore(
-					(listener: () => void) => {
-						toastListeners.add(listener);
-						return () => { toastListeners.delete(listener); };
-					},
-					() => globalToast,
-					() => globalToast
-				);
-				if (!toast) return null;
-				const ToastComp = (_deepseek_ai_dsh_client_ui_primitives as Record<string, unknown>).Toast as React.ComponentType<{
-					text: React.ReactNode;
-					tone?: "success" | "danger";
-					holdMs?: number;
-					onDone?: () => void;
-				}> | undefined;
-				if (typeof ToastComp === "function") {
-					return (0, react_jsx_runtime.jsx)(ToastComp, {
-						key: toast.seq,
-						text: toast.text,
-						tone: toast.tone,
-						holdMs: 3000,
-						onDone: () => {
-							if (globalToast?.seq === toast.seq) {
-								globalToast = null;
-								for (const listener of toastListeners) listener();
-							}
-						}
-					});
-				}
-				return (0, react_jsx_runtime.jsx)("div", {
-					key: toast.seq,
-					className: "dsham_toastFallback",
-					"data-tone": toast.tone,
-					role: toast.tone === "danger" ? "alert" : "status",
-					children: toast.text
-				});
-			}
-
-			function MoveSessionMenuItem({ sessionId, useMenuOpenState, t }: { sessionId: string; useMenuOpenState: () => readonly [boolean, (open: boolean) => void]; t: Translate }) {
-				const [, setMenuOpen] = useMenuOpenState();
-				const submenuId = react.useId();
-				const [subOpen, setSubOpen] = react.useState(false);
-				const [subPos, setSubPos] = react.useState<{ top: number; left: number; maxHeight: number; side: "right" | "left" } | null>(null);
-				const [moving, setMoving] = react.useState(false);
-				const rowRef = react.useRef<HTMLDivElement>(null);
-				const subMenuRef = react.useRef<HTMLDivElement>(null);
-				const leaveTimerRef = react.useRef<ReturnType<typeof setTimeout> | null>(null);
-				// 实测尺寸跨重算保留：悬停/滚动触发的位置重算不能退回估算值
-				const measuredSizeRef = react.useRef<{ height?: number; width?: number }>({});
-
-				// 会话当前所在的工作区不算可移动目标，选中它只会是空操作
-				const workspaces = movableWorkspaces(ctx.workspaces.list?.getSnapshot?.()?.items ?? [], sessionId);
-				const Item = _deepseek_ai_dsh_client_ui_primitives.MenuItemButton;
-
-				// 宿主 MenuItemButton 不透传 aria-haspopup/aria-expanded/aria-controls；这里按宿主数据行的等价行为补齐
-				react.useEffect(() => {
-					const trigger = rowRef.current?.querySelector<HTMLButtonElement>(':scope > div > button[role="menuitem"], :scope > button[role="menuitem"]');
-					if (!trigger) return;
-					trigger.setAttribute("aria-haspopup", "menu");
-					trigger.setAttribute("aria-expanded", subOpen ? "true" : "false");
-					if (subOpen) trigger.setAttribute("aria-controls", submenuId);
-					else trigger.removeAttribute("aria-controls");
-				}, [subOpen, submenuId]);
-
-				const updatePosition = (measuredHeight?: number, measuredWidth?: number) => {
-					if (!rowRef.current) return;
-					measuredSizeRef.current = mergeSubmenuMeasurement(measuredSizeRef.current, measuredHeight, measuredWidth);
-					const rect = rowRef.current.getBoundingClientRect();
-					const winWidth = typeof window !== "undefined" ? window.innerWidth : 1024;
-					const winHeight = typeof window !== "undefined" ? window.innerHeight : 768;
-					const nextPos = computeSubmenuPosition({
-						triggerRect: rect,
-						viewport: { width: winWidth, height: winHeight },
-						itemCount: workspaces.length,
-						measuredHeight: measuredSizeRef.current.height,
-						measuredWidth: measuredSizeRef.current.width
-					});
-					setSubPos((prev) => {
-						if (prev && prev.top === nextPos.top && prev.left === nextPos.left && prev.maxHeight === nextPos.maxHeight && prev.side === nextPos.side) {
-							return prev;
-						}
-						return nextPos;
-					});
-				};
-
-				const handleMouseEnter = () => {
-					if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current);
-					updatePosition();
-					setSubOpen(true);
-				};
-
-				react.useLayoutEffect(() => {
-					if (!subOpen || !subMenuRef.current) return;
-					const surface = subMenuRef.current;
-					if (surface.offsetHeight > 0) {
-						// 高度与宽度都按 DOM 实测回填：宽度由内容决定，固定常量会导致水平翻转判断失准
-						updatePosition(surface.offsetHeight, surface.offsetWidth);
-					}
-				}, [subOpen, workspaces.length]);
-
-				// 二级菜单是 fixed 定位，父菜单内部滚动或窗口缩放时不会自动跟随触发项，需要主动重算
-				react.useEffect(() => {
-					if (!subOpen || typeof window === "undefined") return;
-					const reposition = () => updatePosition();
-					window.addEventListener("resize", reposition);
-					window.addEventListener("scroll", reposition, true);
-					return () => {
-						window.removeEventListener("resize", reposition);
-						window.removeEventListener("scroll", reposition, true);
-					};
-				}, [subOpen, workspaces.length]);
-
-				// 菜单被宿主关闭时组件会卸载：清掉待触发的关闭定时器，避免已经销毁还在 setState
-				react.useEffect(() => () => {
-					if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current);
-				}, []);
-
-				const handleMouseLeave = () => {
-					leaveTimerRef.current = setTimeout(() => {
-						setSubOpen(false);
-					}, 180);
-				};
-
-				const handleSelectWorkspace = async (targetWsId: string, targetTitle: string) => {
-					if (moving) return;
-					setMoving(true);
-					setSubOpen(false);
-					setMenuOpen(false);
-					try {
-						await moveSession(sessionId, targetWsId);
-						showToast(t("moveSession.success", { name: targetTitle }) || `会话已成功移动到“${targetTitle}”`, "success");
-					} catch (error: unknown) {
-						const msg = error instanceof Error ? error.message : String(error);
-						console.warn("archive-manager: move session failed", error);
-						showToast(msg, "danger");
-					} finally {
-						setMoving(false);
-					}
-				};
-
-				const icon = (0, react_jsx_runtime.jsx)("svg", { viewBox: "0 0 16 16", width: 14, height: 14, fill: "none", stroke: "currentColor", strokeWidth: 1.3, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, children: [(0, react_jsx_runtime.jsx)("path", { d: "M2 3.5C2 2.67157 2.67157 2 3.5 2H6.5L8 4H12.5C13.3284 4 14 4.67157 14 5.5V12.5C14 13.3284 13.3284 14 12.5 14H3.5C2.67157 14 2 13.3284 2 12.5V3.5Z" }), (0, react_jsx_runtime.jsx)("path", { d: "M8 7.5L10.5 10L8 12.5" }), (0, react_jsx_runtime.jsx)("path", { d: "M5.5 10H10.5" })] });
-
-				const chevron = (0, react_jsx_runtime.jsx)("svg", {
-					viewBox: "0 0 16 16",
-					width: 12,
-					height: 12,
-					fill: "none",
-					stroke: "currentColor",
-					strokeWidth: 1.5,
-					strokeLinecap: "round",
-					strokeLinejoin: "round",
-					"aria-hidden": true,
-					style: { marginLeft: "auto", opacity: 0.65 },
-					children: (0, react_jsx_runtime.jsx)("path", { d: "M6 3.5L10.5 8L6 12.5" })
-				});
-
-				const rowContent = (0, react_jsx_runtime.jsxs)("div", {
-					style: { display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 8 },
-					children: [
-						(0, react_jsx_runtime.jsx)("span", { children: t("menu.moveSession") }),
-						chevron
-					]
-				});
-
-				// 宿主原语缺失时连入口行都不渲染，避免降级出与宿主不一致的菜单项
-				if (!hasMoveMenuPrimitives()) return null;
-
-				const itemButton = (0, react_jsx_runtime.jsx)(Item, {
-					icon,
-					onSelect: () => handleMouseEnter(),
-					children: rowContent
-				});
-
-				return (0, react_jsx_runtime.jsxs)("div", {
-					ref: rowRef,
-					className: "dsham_moveSessionWrap",
-					onMouseEnter: handleMouseEnter,
-					onMouseLeave: handleMouseLeave,
-					children: [
-						itemButton,
-						subOpen && subPos && (0, react_jsx_runtime.jsx)(MoveSubmenu, {
-							surfaceRef: subMenuRef,
-							submenuId,
-							pos: subPos,
-							workspaces,
-							moving,
-							t,
-							onSelect: (targetWsId: string, targetTitle: string) => {
-								void handleSelectWorkspace(targetWsId, targetTitle);
-							},
-							onEnter: handleMouseEnter,
-							onLeave: handleMouseLeave
-						})
-					]
-				});
-			}
-			function focusSessionRow(sessionId: string) {
-				try {
-					const row = document.querySelector<HTMLElement>(`[data-row-key="session:${CSS.escape(sessionId)}"]`);
-					if (!row) return false;
-					const hadTabIndex = row.hasAttribute("tabindex");
-					if (!hadTabIndex) {
-						row.setAttribute("tabindex", "-1");
-						row.addEventListener("blur", () => row.removeAttribute("tabindex"), { once: true });
-					}
-					if (typeof _deepseek_ai_dsh_client_ui_primitives.focusWithoutRing === "function") {
-						_deepseek_ai_dsh_client_ui_primitives.focusWithoutRing(row);
-					} else {
-						row.focus();
-					}
-					return true;
-				} catch {
-					return false;
-				}
-			}
-			function DeleteSessionOverlay({ t }: { t: Translate }) {
-				const request = useDeleteRequest();
-				const [deleting, setDeleting] = (0, react.useState)(false);
-				const [error, setError] = (0, react.useState)<string | null>(null);
-				const [cardPos, setCardPos] = (0, react.useState)<{ top: number; left: number } | null>(null);
-				const cardRef = (0, react.useRef)<HTMLDivElement>(null);
-				const cancelBtnRef = (0, react.useRef)<HTMLButtonElement>(null);
-				const confirmBtnRef = (0, react.useRef)<HTMLButtonElement>(null);
-
-				(0, react.useLayoutEffect)(() => {
-					if (request === null || typeof document === "undefined") {
-						setCardPos(null);
-						return;
-					}
-
-					let cachedRow: HTMLElement | null = null;
-					const getTargetRow = () => {
-						if (cachedRow && cachedRow.isConnected) return cachedRow;
-						try {
-							cachedRow = document.querySelector<HTMLElement>(`[data-row-key="session:${CSS.escape(request.sessionId)}"]`);
-						} catch {
-							cachedRow = null;
-						}
-						return cachedRow;
-					};
-
-					const updatePosition = () => {
-						const card = cardRef.current;
-						const cardWidth = card?.offsetWidth || 290;
-						const cardHeight = card?.offsetHeight || 160;
-						const margin = 8;
-
-						const targetRow = getTargetRow();
-
-						if (!targetRow) {
-							const w = window.innerWidth;
-							const h = window.innerHeight;
-							const fallbackTop = Math.max(16, (h - cardHeight) / 2);
-							const fallbackLeft = Math.max(16, (w - cardWidth) / 2);
-							setCardPos((prev) => prev !== null && prev.top === fallbackTop && prev.left === fallbackLeft ? prev : { top: fallbackTop, left: fallbackLeft });
-							return;
-						}
-
-						const rect = targetRow.getBoundingClientRect();
-						let top = rect.top - 4;
-						if (top + cardHeight > window.innerHeight - 16) {
-							top = window.innerHeight - 16 - cardHeight;
-						}
-						if (top < 16) top = 16;
-
-						let left = rect.right + margin;
-						if (left + cardWidth > window.innerWidth - 16) {
-							left = rect.left - cardWidth - margin;
-						}
-						if (left < 16) left = 16;
-
-						// 函数式浅对比更新，避免 scroll 事件触发多余重渲染
-						setCardPos((prev) => prev !== null && prev.top === top && prev.left === left ? prev : { top, left });
-					};
-
-					updatePosition();
-					window.addEventListener("scroll", updatePosition, true);
-					window.addEventListener("resize", updatePosition);
-
-					let resizeObserver: ResizeObserver | null = null;
-					if (typeof ResizeObserver !== "undefined" && cardRef.current) {
-						resizeObserver = new ResizeObserver(updatePosition);
-						resizeObserver.observe(cardRef.current);
-					}
-
-					return () => {
-						resizeObserver?.disconnect();
-						window.removeEventListener("scroll", updatePosition, true);
-						window.removeEventListener("resize", updatePosition);
-					};
-				}, [request]);
-
-				// 1. 焦点生命周期：仅在弹窗打开/真正关闭时生效，不受 deleting 变化干扰
-				(0, react.useEffect)(() => {
-					if (request === null) return;
-					// 打开时优先聚焦取消按钮，如果聚焦失败则聚焦卡片容器
-					if (cancelBtnRef.current && !cancelBtnRef.current.disabled) {
-						cancelBtnRef.current.focus();
-					} else {
-						cardRef.current?.focus();
-					}
-
-					const sessionId = request.sessionId;
-					return () => {
-						// 真正关闭时恢复焦点到会话行本身（临时借用 tabindex="-1"并在失焦后清理），避免掉入 body
-						const restored = focusSessionRow(sessionId);
-						if (!restored) {
-							// 若该行已销毁（如被删除成功），仅在有明确选中的当前会话时安全归位，避免把滚动区强行滚回第一行
-							const activeRow = document.querySelector<HTMLElement>("[role=\"treeitem\"][aria-selected=\"true\"]");
-							if (activeRow) {
-								const hadTabIndex = activeRow.hasAttribute("tabindex");
-								if (!hadTabIndex) {
-									activeRow.setAttribute("tabindex", "-1");
-									activeRow.addEventListener("blur", () => activeRow.removeAttribute("tabindex"), { once: true });
-								}
-								if (typeof _deepseek_ai_dsh_client_ui_primitives.focusWithoutRing === "function") {
-									_deepseek_ai_dsh_client_ui_primitives.focusWithoutRing(activeRow);
-								} else {
-									activeRow.focus();
-								}
-							}
-						}
-					};
-				}, [request]);
-
-				// 2. 状态变化时焦点守护：deleting 变 true 时将焦点收拢至卡片容器，防止泄漏到卡片外部
-				(0, react.useEffect)(() => {
-					if (request === null) return;
-					if (deleting) {
-						cardRef.current?.focus();
-					}
-				}, [request, deleting]);
-
-				// 3. 键盘事件监听与完整 Tab 焦点陷阱
-				(0, react.useEffect)(() => {
-					if (request === null) return;
-
-					const onKey = (event: KeyboardEvent) => {
-						if (event.key === "Escape") {
-							event.preventDefault();
-							event.stopPropagation();
-							if ("stopImmediatePropagation" in event && typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
-							if (!deleting) {
-								setError(null);
-								publishDeleteTarget(null);
-							}
-							return;
-						}
-						// 完整 Tab 焦点陷阱：删除中拦截所有 Tab；非删除中在两个按钮与卡片间循环
-						if (event.key === "Tab") {
-							event.preventDefault();
-							if (deleting) {
-								cardRef.current?.focus();
-								return;
-							}
-							const cancelBtn = cancelBtnRef.current;
-							const confirmBtn = confirmBtnRef.current;
-							if (!cancelBtn || !confirmBtn) return;
-
-							if (event.shiftKey) {
-								if (document.activeElement === cancelBtn) {
-									confirmBtn.focus();
-								} else {
-									cancelBtn.focus();
-								}
-							} else {
-								if (document.activeElement === confirmBtn) {
-									cancelBtn.focus();
-								} else {
-									confirmBtn.focus();
-								}
-							}
-						}
-					};
-					window.addEventListener("keydown", onKey, true);
-					return () => window.removeEventListener("keydown", onKey, true);
-				}, [request, deleting]);
-
-				if (request === null) return null;
-				const close = () => {
-					if (deleting) return;
-					setError(null);
-					publishDeleteTarget(null);
-				};
-				const confirm = () => {
-					setDeleting(true);
-					setError(null);
-					deleteSession(request.sessionId).then(() => {
-						setDeleting(false);
-						publishDeleteTarget(null);
-					}).catch((reason) => {
-						setDeleting(false);
-						setError(formatDeleteError(reason, t));
-					});
-				};
-
-				return (0, react_jsx_runtime.jsxs)("div", {
-					className: "dsham_sidebarCardRoot",
-					children: [
-						(0, react_jsx_runtime.jsx)("div", {
-							className: "dsham_sidebarCardBackdrop",
-							onClick: close
-						}),
-						(0, react_jsx_runtime.jsxs)("div", {
-							ref: cardRef,
-							role: "dialog",
-							"aria-modal": true,
-							"aria-label": t("deleteSession.title"),
-							tabIndex: -1,
-							className: "dsham_sidebarCard",
-							style: cardPos ? { top: cardPos.top, left: cardPos.left, visibility: "visible" } : { visibility: "hidden", top: 0, left: 0 },
-							children: [
-								(0, react_jsx_runtime.jsx)("h3", {
-									className: "dsham_sidebarCardTitle",
-									children: t("deleteSession.confirmTitle")
-								}),
-								(0, react_jsx_runtime.jsx)("p", {
-									className: "dsham_sidebarCardDesc",
-									children: t("deleteSession.desc", { name: request.title })
-								}),
-								deleting && (0, react_jsx_runtime.jsx)("div", {
-									className: "dsham_sidebarCardDesc",
-									role: "status",
-									children: t("deleteSession.pending")
-								}),
-								error !== null && (0, react_jsx_runtime.jsx)("div", {
-									className: "dsham_sidebarCardError",
-									role: "alert",
-									children: error
-								}),
-								(0, react_jsx_runtime.jsxs)("div", {
-									className: "dsham_sidebarCardFooter",
-									children: [
-										(0, react_jsx_runtime.jsx)("button", {
-											ref: cancelBtnRef,
-											type: "button",
-											className: "dsham_sidebarCardBtn dsham_sidebarCardBtnCancel",
-											disabled: deleting,
-											onClick: close,
-											children: t("cancel")
-										}),
-										(0, react_jsx_runtime.jsx)("button", {
-											ref: confirmBtnRef,
-											type: "button",
-											className: "dsham_sidebarCardBtn dsham_sidebarCardBtnDanger",
-											disabled: deleting,
-											onClick: confirm,
-											children: t("deleteSession.title")
-										})
-									]
-								})
-							]
-						})
-					]
-				});
-			}
-			let archiveWsTarget: { workspaceId: string; title: string; count: number } | null = null;
-			const archiveWsListeners = new Set<() => void>();
-			const publishArchiveWsTarget = (next: { workspaceId: string; title: string; count: number } | null) => {
-				archiveWsTarget = next;
-				for (const listener of archiveWsListeners) listener();
-			};
-			function useArchiveWsRequest() {
-				return react.useSyncExternalStore(
-					(listener: () => void) => {
-						archiveWsListeners.add(listener);
-						return () => { archiveWsListeners.delete(listener); };
-					},
-					() => archiveWsTarget,
-					() => archiveWsTarget
-				);
-			}
-			function focusWorkspaceRow(workspaceId: string) {
-				try {
-					const row = document.querySelector<HTMLElement>(`[data-row-key="workspace:${CSS.escape(workspaceId)}"]`);
-					if (!row) return false;
-					const hadTabIndex = row.hasAttribute("tabindex");
-					if (!hadTabIndex) {
-						row.setAttribute("tabindex", "-1");
-						row.addEventListener("blur", () => row.removeAttribute("tabindex"), { once: true });
-					}
-					if (typeof _deepseek_ai_dsh_client_ui_primitives.focusWithoutRing === "function") {
-						_deepseek_ai_dsh_client_ui_primitives.focusWithoutRing(row);
-					} else {
-						row.focus();
-					}
-					return true;
-				} catch {
-					return false;
-				}
-			}
-			function ArchiveWorkspaceOverlay({ t }: { t: Translate }) {
-				const request = useArchiveWsRequest();
-				const [archiving, setArchiving] = (0, react.useState)(false);
-				const [error, setError] = (0, react.useState)<string | null>(null);
-				const [cardPos, setCardPos] = (0, react.useState)<{ top: number; left: number } | null>(null);
-				const cardRef = (0, react.useRef)<HTMLDivElement>(null);
-				const cancelBtnRef = (0, react.useRef)<HTMLButtonElement>(null);
-				const confirmBtnRef = (0, react.useRef)<HTMLButtonElement>(null);
-
-				(0, react.useLayoutEffect)(() => {
-					if (request === null || typeof document === "undefined") {
-						setCardPos(null);
-						return;
-					}
-
-					let cachedRow: HTMLElement | null = null;
-					const getTargetRow = () => {
-						if (cachedRow && cachedRow.isConnected) return cachedRow;
-						try {
-							cachedRow = document.querySelector<HTMLElement>(`[data-row-key="workspace:${CSS.escape(request.workspaceId)}"]`);
-						} catch {
-							cachedRow = null;
-						}
-						return cachedRow;
-					};
-
-					const updatePosition = () => {
-						const card = cardRef.current;
-						const cardWidth = card?.offsetWidth || 290;
-						const cardHeight = card?.offsetHeight || 160;
-						const margin = 8;
-
-						const targetRow = getTargetRow();
-						if (!targetRow) {
-							const w = window.innerWidth;
-							const h = window.innerHeight;
-							const fallbackTop = Math.max(16, (h - cardHeight) / 2);
-							const fallbackLeft = Math.max(16, (w - cardWidth) / 2);
-							setCardPos((prev) => prev !== null && prev.top === fallbackTop && prev.left === fallbackLeft ? prev : { top: fallbackTop, left: fallbackLeft });
-							return;
-						}
-
-						const rect = targetRow.getBoundingClientRect();
-						let top = rect.top - 4;
-						if (top + cardHeight > window.innerHeight - 16) {
-							top = window.innerHeight - 16 - cardHeight;
-						}
-						if (top < 16) top = 16;
-
-						let left = rect.right + margin;
-						if (left + cardWidth > window.innerWidth - 16) {
-							left = rect.left - cardWidth - margin;
-						}
-						if (left < 16) left = 16;
-
-						setCardPos((prev) => prev !== null && prev.top === top && prev.left === left ? prev : { top, left });
-					};
-
-					updatePosition();
-					window.addEventListener("scroll", updatePosition, true);
-					window.addEventListener("resize", updatePosition);
-
-					let resizeObserver: ResizeObserver | null = null;
-					if (typeof ResizeObserver !== "undefined" && cardRef.current) {
-						resizeObserver = new ResizeObserver(updatePosition);
-						resizeObserver.observe(cardRef.current);
-					}
-
-					return () => {
-						resizeObserver?.disconnect();
-						window.removeEventListener("scroll", updatePosition, true);
-						window.removeEventListener("resize", updatePosition);
-					};
-				}, [request]);
-
-				(0, react.useEffect)(() => {
-					if (request === null) return;
-					if (cancelBtnRef.current && !cancelBtnRef.current.disabled) {
-						cancelBtnRef.current.focus();
-					} else {
-						cardRef.current?.focus();
-					}
-					const wsId = request.workspaceId;
-					return () => {
-						focusWorkspaceRow(wsId);
-					};
-				}, [request]);
-
-				(0, react.useEffect)(() => {
-					if (request === null) return;
-					if (archiving) {
-						cardRef.current?.focus();
-					}
-				}, [request, archiving]);
-
-				(0, react.useEffect)(() => {
-					if (request === null) return;
-					const onKey = (event: KeyboardEvent) => {
-						if (event.key === "Escape") {
-							event.preventDefault();
-							event.stopPropagation();
-							if ("stopImmediatePropagation" in event && typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
-							if (!archiving) {
-								setError(null);
-								publishArchiveWsTarget(null);
-							}
-							return;
-						}
-						if (event.key === "Tab") {
-							event.preventDefault();
-							if (archiving) {
-								cardRef.current?.focus();
-								return;
-							}
-							const cancelBtn = cancelBtnRef.current;
-							const confirmBtn = confirmBtnRef.current;
-							if (!cancelBtn || !confirmBtn) return;
-							if (event.shiftKey) {
-								document.activeElement === cancelBtn ? confirmBtn.focus() : cancelBtn.focus();
-							} else {
-								document.activeElement === confirmBtn ? cancelBtn.focus() : confirmBtn.focus();
-							}
-						}
-					};
-					window.addEventListener("keydown", onKey, true);
-					return () => window.removeEventListener("keydown", onKey, true);
-				}, [request, archiving]);
-
-				if (request === null) return null;
-
-				const close = () => {
-					if (!archiving) {
-						setError(null);
-						publishArchiveWsTarget(null);
-					}
-				};
-
-				const confirm = () => {
-					setArchiving(true);
-					setError(null);
-					const items = ctx.workspaces.list?.getSnapshot?.()?.items ?? [];
-					const workspace = items.find((item) => item.workspaceId === request.workspaceId);
-					const sessionMap = ctx.sessions.list?.getSnapshot?.()?.byId ?? {};
-					const archived = new Set(ctx.workspaces.list?.getSnapshot?.()?.archivedSessionIds ?? []);
-					const candidateIds = (workspace?.sessionIds ?? []).filter((id) => isWorkspaceTaskCandidate(id, sessionMap, archived));
-
-					archiveSessionsViaOfficial(ctx.workspaces, candidateIds, refreshSessionList).then((result) => {
-						setArchiving(false);
-						if (result.failures.length > 0) {
-							setError(formatBatchFailures(result.failures, t));
-							return;
-						}
-						publishArchiveWsTarget(null);
-					}).catch((err) => {
-						setArchiving(false);
-						setError(formatArchiveError(err, t));
-					});
-				};
-
-				return (0, react_jsx_runtime.jsxs)("div", {
-					className: "dsham_sidebarCardRoot",
-					children: [
-						(0, react_jsx_runtime.jsx)("div", {
-							className: "dsham_sidebarCardBackdrop",
-							onClick: close
-						}),
-						(0, react_jsx_runtime.jsxs)("div", {
-							ref: cardRef,
-							role: "dialog",
-							"aria-modal": true,
-							"aria-label": t("menu.archiveWorkspace"),
-							tabIndex: -1,
-							className: "dsham_sidebarCard",
-							style: cardPos ? { top: cardPos.top, left: cardPos.left, visibility: "visible" } : { visibility: "hidden", top: 0, left: 0 },
-							children: [
-								(0, react_jsx_runtime.jsx)("h3", {
-									className: "dsham_sidebarCardTitle",
-									children: t("archiveWorkspace.title", { n: request.count })
-								}),
-								(0, react_jsx_runtime.jsx)("p", {
-									className: "dsham_sidebarCardDesc",
-									children: t("archiveWorkspace.desc", { name: request.title })
-								}),
-								archiving && (0, react_jsx_runtime.jsx)("div", {
-									className: "dsham_sidebarCardDesc",
-									role: "status",
-									children: t("archiveWorkspace.pending")
-								}),
-								error !== null && (0, react_jsx_runtime.jsx)("div", {
-									className: "dsham_sidebarCardError",
-									role: "alert",
-									children: error
-								}),
-								(0, react_jsx_runtime.jsxs)("div", {
-									className: "dsham_sidebarCardFooter",
-									children: [
-										(0, react_jsx_runtime.jsx)("button", {
-											ref: cancelBtnRef,
-											type: "button",
-											className: "dsham_sidebarCardBtn dsham_sidebarCardBtnCancel",
-											disabled: archiving,
-											onClick: close,
-											children: t("cancel")
-										}),
-										(0, react_jsx_runtime.jsx)("button", {
-											ref: confirmBtnRef,
-											type: "button",
-											className: "dsham_sidebarCardBtn dsham_sidebarCardBtnDanger",
-											disabled: archiving,
-											onClick: confirm,
-											children: t("archiveWorkspace.confirm")
-										})
-									]
-								})
-							]
-						})
-					]
-				});
-			}
-			function setupWorkspaceMenuInjector(t: Translate) {
-				if (typeof document === "undefined" || typeof document.addEventListener !== "function" || typeof MutationObserver === "undefined") return () => {};
-
-				let lastClickedWorkspace: { workspaceId: string; title: string } | null = null;
-				let injectDisposed = false;
-				const injectedItems = new Map<HTMLButtonElement, { workspaceId: string }>();
-				let revalidateQueued = false;
-
-				/** 工作区当前可批量归档的会话 ID；菜单注入、点击与后续刷新共用同一判定。 */
-				const workspaceCandidateIds = (workspaceId: string): string[] => {
-					const items = ctx.workspaces.list?.getSnapshot?.()?.items ?? [];
-					const workspace = items.find((item) => item.workspaceId === workspaceId);
-					if (workspace === undefined) return [];
-					const sessionMap = ctx.sessions.list?.getSnapshot?.()?.byId ?? {};
-					const archived = new Set(ctx.workspaces.list?.getSnapshot?.()?.archivedSessionIds ?? []);
-					return workspace.sessionIds.filter((id) => isWorkspaceTaskCandidate(id, sessionMap, archived));
-				};
-				/** 会话或归档状态变化时，刷新已注入菜单项的可用状态，避免菜单打开期间计数过期。 */
-				const revalidateItems = () => {
-					revalidateQueued = false;
-					if (injectDisposed) return;
-					for (const [button, entry] of injectedItems) {
-						if (!button.isConnected) {
-							injectedItems.delete(button);
-							continue;
-						}
-						const disabled = workspaceCandidateIds(entry.workspaceId).length === 0;
-						button.disabled = disabled;
-						button.style.opacity = disabled ? "0.5" : "";
-						button.style.cursor = disabled ? "not-allowed" : "";
-					}
-				};
-				const scheduleRevalidate = () => {
-					if (injectedItems.size === 0 || revalidateQueued || injectDisposed) return;
-					revalidateQueued = true;
-					const run = () => revalidateItems();
-					if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
-					else setTimeout(run, 16);
-				};
-
-				/**
-				 * 记录触发菜单的工作区；指针与键盘激活共用（Enter/Space 只发 click，不发 pointerdown）。
-				 * 点击任何非工作区行（尤其是会话行）或空白区域时立即清空，防止旧上下文把
-				 * 「归档全部会话」注入到单条会话的操作菜单。
-				 */
-				const rememberWorkspace = (event: Event) => {
-					lastClickedWorkspace = workspaceMenuTriggerFrom(event.target as Element | null);
-				};
-
-				document.addEventListener("pointerdown", rememberWorkspace, true);
-				document.addEventListener("click", rememberWorkspace, true);
-
-				const checkAndInject = () => {
-					if (injectDisposed) return;
-					for (const [button] of injectedItems) {
-						if (!button.isConnected) injectedItems.delete(button);
-					}
-					const menus = document.querySelectorAll<HTMLElement>('[role="menu"]');
-					for (const menu of menus) {
-						if (menu.querySelector('[data-dsham-archive-workspace="true"]')) continue;
-
-						const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'));
-						if (items.length === 0) continue;
-
-						// 文案匹配优先；宿主改文案或新增语言时，用最后一级的 danger 项兜底。
-						const deleteItem = items.find((btn) => isWorkspaceDeleteMenuItem(btn, false)) ?? items.find((btn) => isWorkspaceDeleteMenuItem(btn, true));
-
-						if (!deleteItem) continue;
-
-						const normalItem = items.find((btn) => btn !== deleteItem) ?? deleteItem;
-						const deleteWrap = deleteItem.parentElement;
-						if (!deleteWrap) continue;
-
-						const currentWs = lastClickedWorkspace;
-						if (!currentWs) continue;
-
-						const wsItems = ctx.workspaces.list?.getSnapshot?.()?.items ?? [];
-						const wsItem = wsItems.find((w) => w.workspaceId === currentWs.workspaceId);
-						const wsPath = wsItem?.path ?? wsItem?.cwd;
-
-						const candidateIds = workspaceCandidateIds(currentWs.workspaceId);
-						const count = candidateIds.length;
-
-						const archiveWrap = document.createElement("div");
-						archiveWrap.className = deleteWrap.className;
-
-						const cleanItemClassName = normalItem.className.split(/\s+/).filter((name) => !/(?:^|[_-])danger(?:$|[_-])/i.test(name)).join(" ");
-						const archiveBtn = document.createElement("button");
-						archiveBtn.type = "button";
-						archiveBtn.setAttribute("role", "menuitem");
-						archiveBtn.dataset.dshamArchiveWorkspace = "true";
-						// 复用普通项的类名；即使兜底项是 danger，也剔除 danger 类，避免归档项显示为危险红。
-						archiveBtn.className = cleanItemClassName;
-
-						const iconRef = normalItem.querySelector("span");
-						const labelRef = normalItem.querySelectorAll("span")[1];
-
-						const iconSpan = document.createElement("span");
-						iconSpan.setAttribute("aria-hidden", "true");
-						if (iconRef?.className) iconSpan.className = iconRef.className;
-						iconSpan.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 2.5H2.5C1.94772 2.5 1.5 2.94772 1.5 3.5V4.5C1.5 5.05228 1.94772 5.5 2.5 5.5H13.5C14.0523 5.5 14.5 5.05228 14.5 4.5V3.5C14.5 2.94772 14.0523 2.5 13.5 2.5Z"/><path d="M2.5 5.5V13.5C2.5 13.7652 2.60536 14.0196 2.79289 14.2071C2.98043 14.3946 3.23478 14.5 3.5 14.5H12.5C12.7652 14.5 13.0196 14.3946 13.2071 14.2071C13.3946 14.0196 13.5 13.7652 13.5 13.5V5.5"/><path d="M6.5 9.5H9.5"/></svg>`;
-
-						const textSpan = document.createElement("span");
-						if (labelRef?.className) textSpan.className = labelRef.className;
-						textSpan.textContent = t("menu.archiveWorkspace");
-
-						archiveBtn.append(iconSpan, textSpan);
-						archiveWrap.append(archiveBtn);
-
-						if (count === 0) {
-							archiveBtn.disabled = true;
-							archiveBtn.style.opacity = "0.5";
-							archiveBtn.style.cursor = "not-allowed";
-						}
-
-						archiveBtn.addEventListener("click", (e) => {
-							e.preventDefault();
-							e.stopPropagation();
-							// 菜单打开期间会话/归档状态可能变化，点击时重新计算，避免确认框计数过期。
-							const freshCount = workspaceCandidateIds(currentWs.workspaceId).length;
-							if (freshCount === 0) return;
-							document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-							publishArchiveWsTarget({
-								workspaceId: currentWs.workspaceId,
-								title: currentWs.title,
-								count: freshCount
-							});
-						});
-
-						if (wsPath) {
-							const copyWrap = document.createElement("div");
-							copyWrap.className = deleteWrap.className;
-							const copyBtn = document.createElement("button");
-							copyBtn.type = "button";
-							copyBtn.setAttribute("role", "menuitem");
-							copyBtn.dataset.dshamCopyWorkspacePath = "true";
-							copyBtn.className = cleanItemClassName;
-							copyBtn.disabled = false;
-							copyBtn.style.opacity = "";
-							copyBtn.style.cursor = "";
-							const copyIcon = document.createElement("span");
-							copyIcon.setAttribute("aria-hidden", "true");
-							if (iconRef?.className) copyIcon.className = iconRef.className;
-							copyIcon.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5V2.5C10.5 1.94772 10.0523 1.5 9.5 1.5H3.5C2.94772 1.5 2.5 1.94772 2.5 2.5V8.5C2.5 9.05228 2.94772 9.5 3.5 9.5H4.5"/></svg>`;
-							const copyText = document.createElement("span");
-							if (labelRef?.className) copyText.className = labelRef.className;
-							copyText.textContent = t("menu.copyWorkspacePath");
-							copyBtn.append(copyIcon, copyText);
-							copyWrap.append(copyBtn);
-							copyBtn.addEventListener("click", (e) => {
-								e.preventDefault();
-								e.stopPropagation();
-								document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-								void copySessionText(wsPath).catch(() => {});
-							});
-
-							const explorerWrap = document.createElement("div");
-							explorerWrap.className = deleteWrap.className;
-							const explorerBtn = document.createElement("button");
-							explorerBtn.type = "button";
-							explorerBtn.setAttribute("role", "menuitem");
-							explorerBtn.dataset.dshamOpenExplorer = "true";
-							explorerBtn.className = cleanItemClassName;
-							explorerBtn.disabled = false;
-							explorerBtn.style.opacity = "";
-							explorerBtn.style.cursor = "";
-							const expIcon = document.createElement("span");
-							expIcon.setAttribute("aria-hidden", "true");
-							if (iconRef?.className) expIcon.className = iconRef.className;
-							expIcon.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 3.5C1.5 2.94772 1.94772 2.5 2.5 2.5H6.5L8 4.5H13.5C14.0523 4.5 14.5 4.94772 14.5 5.5V12.5C14.5 13.0523 14.0523 13.5 13.5 13.5H2.5C1.94772 13.5 1.5 13.0523 1.5 12.5V3.5Z"/><path d="M10 8.5L12 10.5L10 12.5"/><path d="M6.5 10.5H12"/></svg>`;
-							const expText = document.createElement("span");
-							if (labelRef?.className) expText.className = labelRef.className;
-							expText.textContent = t("menu.openInExplorer");
-							explorerBtn.append(expIcon, expText);
-							explorerWrap.append(explorerBtn);
-							explorerBtn.addEventListener("click", (e) => {
-								e.preventDefault();
-								e.stopPropagation();
-								document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-								void (async () => {
-									try {
-										const res = await fetch(resolveApiUrl("/open-in-app/open"), {
-											method: "POST",
-											headers: { "content-type": "application/json" },
-											body: JSON.stringify({ app: "explorer", path: wsPath })
-										}).catch(() => null);
-										if (res && res.ok) return;
-									} catch {}
-									try {
-										await callSettingsApi("/open-in-explorer", {
-											method: "POST",
-											body: JSON.stringify({ path: wsPath, workspaceId: currentWs.workspaceId })
-										});
-									} catch (err) {
-										console.warn("archive-manager: open in explorer failed", err);
-									}
-								})();
-							});
-
-							deleteWrap.parentNode?.insertBefore(copyWrap, deleteWrap);
-							deleteWrap.parentNode?.insertBefore(explorerWrap, deleteWrap);
-						}
-
-						deleteWrap.parentNode?.insertBefore(archiveWrap, deleteWrap);
-						injectedItems.set(archiveBtn, { workspaceId: currentWs.workspaceId });
-					}
-				};
-
-				let injectQueued = false;
-				const scheduleInject = () => {
-					if (injectQueued || injectDisposed) return;
-					injectQueued = true;
-					const run = () => {
-						injectQueued = false;
-						if (injectDisposed) return;
-						checkAndInject();
-					};
-					// 流式输出会持续触发 DOM 变更，按帧合并，避免每个变更批次全量扫描菜单。
-					if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
-					else setTimeout(run, 16);
-				};
-				const observer = new MutationObserver((records) => {
-					if (mutationTouches(records, '[role="menu"]')) scheduleInject();
-				});
-				observer.observe(document.body, { childList: true, subtree: true });
-				const unsubscribeSessions = ctx.sessions.list?.subscribe?.(scheduleRevalidate);
-				const unsubscribeWorkspaces = ctx.workspaces.list?.subscribe?.(scheduleRevalidate);
-
-				return () => {
-					injectDisposed = true;
-					document.removeEventListener("pointerdown", rememberWorkspace, true);
-					document.removeEventListener("click", rememberWorkspace, true);
-					observer.disconnect();
-					unsubscribeSessions?.();
-					unsubscribeWorkspaces?.();
-					injectedItems.clear();
-					for (const item of document.querySelectorAll<HTMLElement>('[data-dsham-archive-workspace="true"], [data-dsham-copy-workspace-path="true"], [data-dsham-open-explorer="true"]')) item.parentElement?.remove();
-				};
-			}
-			function hostSidebarDeclaresSessionMenu() {
-				if (typeof ctx.slots.entries !== "function") return false;
-				const declaredInWorkspaces = ctx.slots.entries("sidebar.workspaces").some((entry) => entry.children?.[sessionMenuSlot] !== undefined);
-				if (declaredInWorkspaces) return true;
-				const declaredInContextMenu = ctx.slots.entries("contextMenu.content").some((entry) => entry.children?.[sessionMenuSlot] !== undefined);
-				if (declaredInContextMenu) return true;
-				// 仅在 contextMenus 服务存在且 contextMenu.content 插槽已由宿主挂载时才兜底放行，避免无界面宿主误判
-				try {
-					if (ctx.get("contextMenus") !== undefined && ctx.slots.entries("contextMenu.content").length > 0) return true;
-				} catch {}
-				return false;
-			}
-			let sidebarMode: "menu" | "waiting" | undefined;
-			let disposeMenu: (() => void) | undefined;
-			let disposeFavoriteMenu: (() => void) | undefined;
-			let disposeMoveMenu: (() => void) | undefined;
-			let disposeDialog: (() => void) | undefined;
-			let disposeArchiveDialog: (() => void) | undefined;
-			let disposeToast: (() => void) | undefined;
-			/** 支持的宿主都声明了会话菜单插槽。插槽还没出现时只等待，不再盖掉官方侧栏。 */
-			const reconcileSidebar = () => {
-				const next = hostSidebarDeclaresSessionMenu() ? "menu" : "waiting";
-				if (next === sidebarMode) return;
-				sidebarMode = next;
-				if (next !== "menu") return;
-				disposeMenu ??= ctx.slots.inject(sessionMenuSlot, () => ctx.slots.register({
-						name: sessionMenuSlot,
-						id: "archive-manager.delete-session",
-						order: 9999,
-						locale: NS,
-						inject: () => ({})
-					}, DeleteSessionMenuItem));
-				disposeFavoriteMenu ??= ctx.slots.inject(sessionMenuSlot, () => ctx.slots.register({
-						name: sessionMenuSlot,
-						id: "archive-manager.favorite",
-						order: 1,
-						locale: NS,
-						inject: () => ({ favoriteRow: favoriteRowStore })
-					}, FavoriteMenuItem));
-				// 移动会话菜单完全依赖宿主原语；拿不到就不注册，避免出现自绘样式的菜单项
-				if (hasMoveMenuPrimitives()) {
-					disposeMoveMenu ??= ctx.slots.inject(sessionMenuSlot, () => ctx.slots.register({
-						name: sessionMenuSlot,
-						id: "archive-manager.move-session",
-						order: 480,
-						locale: NS,
-						inject: () => ({})
-					}, MoveSessionMenuItem));
-				}
-				disposeDialog ??= ctx.slots.inject("shell.overlay", () => ctx.slots.register({
-						name: "shell.overlay",
-						id: "archive-manager.delete-session",
-						locale: NS,
-						inject: () => ({ t: ctx.locale.bind(NS) })
-					}, DeleteSessionOverlay));
-				disposeArchiveDialog ??= ctx.slots.inject("shell.overlay", () => ctx.slots.register({
-						name: "shell.overlay",
-						id: "archive-manager.archive-workspace",
-						locale: NS,
-						inject: () => ({ t: ctx.locale.bind(NS) })
-					}, ArchiveWorkspaceOverlay));
-				disposeToast ??= ctx.slots.inject("shell.overlay", () => ctx.slots.register({
-						name: "shell.overlay",
-						id: "archive-manager.toast",
-						locale: NS,
-						inject: () => ({})
-					}, GlobalToastOverlay));
-			};
-			reconcileSidebar();
-			let disposeNativeContextMenus: (() => void) | undefined;
-			let mountedContextMenuService: unknown = undefined;
-			let disposeWorkspaceMenuInjector: (() => void) | undefined;
-
-			const getTranslator = () => {
-				try {
-					return typeof ctx.locale?.bind === "function" ? ctx.locale.bind(NS) : ((k: string) => k);
-				} catch {
-					return (k: string) => k;
-				}
-			};
-
-			function mountNativeContextMenus(service: { register: (definition: unknown) => () => void }): (() => void) | undefined {
-				let unregIcon: (() => void) | undefined;
-				let unregStarFill: (() => void) | undefined;
-				let unregStarOutline: (() => void) | undefined;
-				let unregArchiveIcon: (() => void) | undefined;
-				let unregSessionFav: (() => void) | undefined;
-				let unregSessionDel: (() => void) | undefined;
-				let unregMenu: (() => void) | undefined;
-
-				const cleanup = () => {
-					isNativeSessionMenuMounted = false;
-					try { unregSessionFav?.(); } catch {}
-					try { unregSessionDel?.(); } catch {}
-					try { unregMenu?.(); } catch {}
-					try { unregIcon?.(); } catch {}
-					try { unregStarFill?.(); } catch {}
-					try { unregStarOutline?.(); } catch {}
-					try { unregArchiveIcon?.(); } catch {}
-				};
-
-				try {
-					try {
-						unregIcon = (ctx.slots.register as unknown as (spec: object, comp: unknown) => () => void)({
-							name: "contextMenu.icon",
-							key: "archive-manager.explorer",
-						}, () => (0, react_jsx_runtime.jsx)("svg", {
-							width: 14,
-							height: 14,
-							viewBox: "0 0 16 16",
-							fill: "none",
-							stroke: "currentColor",
-							strokeWidth: 1.3,
-							strokeLinecap: "round",
-							strokeLinejoin: "round",
-							children: [
-								(0, react_jsx_runtime.jsx)("path", { d: "M1.5 3.5C1.5 2.94772 1.94772 2.5 2.5 2.5H6.5L8 4.5H13.5C14.0523 4.5 14.5 4.94772 14.5 5.5V12.5C14.5 13.0523 14.0523 13.5 13.5 13.5H2.5C1.94772 13.5 1.5 13.0523 1.5 12.5V3.5Z" }),
-								(0, react_jsx_runtime.jsx)("path", { d: "M10 8.5L12 10.5L10 12.5" }),
-								(0, react_jsx_runtime.jsx)("path", { d: "M6.5 10.5H12" }),
-							],
-						}));
-						unregStarFill = (ctx.slots.register as unknown as (spec: object, comp: unknown) => () => void)({
-							name: "contextMenu.icon",
-							key: "archive-manager.star-fill",
-						}, () => (0, react_jsx_runtime.jsx)("svg", {
-							width: 14,
-							height: 14,
-							viewBox: "0 0 16 16",
-							fill: "#e8b931",
-							stroke: "#e8b931",
-							strokeWidth: 1.2,
-							strokeLinejoin: "round",
-							children: (0, react_jsx_runtime.jsx)("path", { d: STAR_PATH }),
-						}));
-						unregStarOutline = (ctx.slots.register as unknown as (spec: object, comp: unknown) => () => void)({
-							name: "contextMenu.icon",
-							key: "archive-manager.star-outline",
-						}, () => (0, react_jsx_runtime.jsx)("svg", {
-							width: 14,
-							height: 14,
-							viewBox: "0 0 16 16",
-							fill: "none",
-							stroke: "currentColor",
-							strokeWidth: 1.3,
-							strokeLinejoin: "round",
-							children: (0, react_jsx_runtime.jsx)("path", { d: STAR_PATH }),
-						}));
-						unregArchiveIcon = (ctx.slots.register as unknown as (spec: object, comp: unknown) => () => void)({
-							name: "contextMenu.icon",
-							key: "archive-manager.workspace-archive",
-						}, () => (0, react_jsx_runtime.jsx)("svg", {
-							"data-dsham-archive-icon": "true",
-							width: 14,
-							height: 14,
-							viewBox: "0 0 16 16",
-							fill: "none",
-							stroke: "currentColor",
-							strokeWidth: 1.3,
-							strokeLinecap: "round",
-							strokeLinejoin: "round",
-							children: [
-								(0, react_jsx_runtime.jsx)("path", { d: "M13.5 2.5H2.5C1.94772 2.5 1.5 2.94772 1.5 3.5V4.5C1.5 5.05228 1.94772 5.5 2.5 5.5H13.5C14.0523 5.5 14.5 5.05228 14.5 4.5V3.5C14.5 2.94772 14.0523 2.5 13.5 2.5Z" }),
-								(0, react_jsx_runtime.jsx)("path", { d: "M2.5 5.5V13.5C2.5 13.7652 2.60536 14.0196 2.79289 14.2071C2.98043 14.3946 3.23478 14.5 3.5 14.5H12.5C12.7652 14.5 13.0196 14.3946 13.2071 14.2071C13.3946 14.0196 13.5 13.7652 13.5 13.5V5.5" }),
-								(0, react_jsx_runtime.jsx)("path", { d: "M6.5 9.5H9.5" }),
-							],
-						}));
-					} catch {
-						// contextMenu.icon 插槽在部分宿主或隔离测试夹具中未声明时安全降级
-					}
-					unregSessionFav = service.register({
-						id: "archive-manager.session-favorite",
-						target: "session",
-						order: 1,
-						observe: () => [favoriteRowStore, ctx.locale],
-						resolve: ({ sessionId }: { sessionId: string }) => {
-							const state = favoriteRowStore.getSnapshot();
-							const favorited = state.ready && state.ids.has(sessionId);
-							const t = getTranslator();
-							return [{
-								id: "favorite",
-								label: t(favorited ? "organizer.unfavorite" : "organizer.favorite"),
-								icon: { key: favorited ? "archive-manager.star-fill" : "archive-manager.star-outline" },
-								run: () => {
-									void favoriteRowStore.toggle(sessionId);
-								},
-							}];
-						},
-					});
-					unregSessionDel = service.register({
-						id: "archive-manager.session-delete",
-						target: "session",
-						order: 9999,
-						observe: () => [ctx.locale],
-						resolve: ({ sessionId, displayTitle }: { sessionId: string; displayTitle?: string }) => {
-							const t = getTranslator();
-							return [{
-								id: "delete-session",
-								label: t("menu.deleteSession"),
-								icon: { key: "workspace.delete" },
-								danger: true,
-								afterContent: true,
-								run: () => {
-									publishDeleteTarget({ sessionId, title: displayTitle || sessionId });
-								},
-							}];
-						},
-					});
-					unregMenu = service.register({
-						id: "archive-manager.workspace-actions",
-						target: "workspace",
-						order: 250,
-						observe: () => [ctx.workspaces.list, ctx.sessions.list, ctx.locale],
-						resolve: ({ workspaceId, path, displayTitle }: { workspaceId: string; path?: string; displayTitle?: string }) => {
-							const items = ctx.workspaces.list?.getSnapshot?.()?.items ?? [];
-							const workspace = items.find((item) => item.workspaceId === workspaceId);
-							const sessionMap = ctx.sessions.list?.getSnapshot?.()?.byId ?? {};
-							const archived = new Set(ctx.workspaces.list?.getSnapshot?.()?.archivedSessionIds ?? []);
-							const candidateIds = workspace ? workspace.sessionIds.filter((id) => isWorkspaceTaskCandidate(id, sessionMap, archived)) : [];
-							const count = candidateIds.length;
-							const t = getTranslator();
-							const wsPath = path ?? workspace?.path ?? workspace?.cwd;
-
-							const result = [];
-							if (wsPath) {
-								result.push({
-									id: "copy-workspace-path",
-									label: t("menu.copyWorkspacePath"),
-									icon: { key: "workspace.copy" },
-									run: () => {
-										void copySessionText(wsPath).catch(() => {});
-									},
-								});
-								result.push({
-									id: "open-in-explorer",
-									label: t("menu.openInExplorer"),
-									icon: { key: "archive-manager.explorer" },
-									run: () => {
-										void (async () => {
-											try {
-												const res = await fetch(resolveApiUrl("/open-in-app/open"), {
-													method: "POST",
-													headers: { "content-type": "application/json" },
-													body: JSON.stringify({ app: "explorer", path: wsPath }),
-												}).catch(() => null);
-												if (res && res.ok) return;
-											} catch {}
-											try {
-												await callSettingsApi("/open-in-explorer", {
-													method: "POST",
-													body: JSON.stringify({ path: wsPath, workspaceId }),
-												});
-											} catch (err) {
-												console.warn("archive-manager: open in explorer failed", err);
-											}
-										})();
-									},
-								});
-							}
-							result.push({
-								id: "archive-workspace",
-								label: t("menu.archiveWorkspace"),
-								icon: { key: "archive-manager.workspace-archive" },
-								disabled: count === 0,
-								separatorBefore: true,
-								run: () => {
-									if (count === 0) return;
-									publishArchiveWsTarget({
-										workspaceId,
-										title: displayTitle || workspaceId,
-										count,
-									});
-								},
-							});
-							return result;
-						},
-					});
-					isNativeSessionMenuMounted = true;
-					return cleanup;
-				} catch (err) {
-					console.warn("archive-manager: mount native context menus failed, falling back", err);
-					cleanup();
-					return undefined;
-				}
-			}
-
-			const reconcileNativeContextMenu = () => {
-				try {
-					const nativeContextMenus = (() => {
-						try {
-							return (ctx.get?.("contextMenus") as { register?: (definition: unknown) => () => void } | undefined) ??
-								(ctx as unknown as { contextMenus?: { register?: (definition: unknown) => () => void } }).contextMenus;
-						} catch {
-							return undefined;
-						}
-					})();
-					if (nativeContextMenus && typeof nativeContextMenus.register === "function") {
-						// P2: 服务实例若被替换（如 HMR 或 provider 重建），先释放旧注册
-						if (mountedContextMenuService !== undefined && mountedContextMenuService !== nativeContextMenus) {
-							if (disposeNativeContextMenus) {
-								try { disposeNativeContextMenus(); } catch {}
-								disposeNativeContextMenus = undefined;
-							}
-							mountedContextMenuService = undefined;
-						}
-						if (!disposeNativeContextMenus) {
-							const disposer = mountNativeContextMenus(nativeContextMenus as { register: (definition: unknown) => () => void });
-							if (disposer) {
-								disposeNativeContextMenus = disposer;
-								mountedContextMenuService = nativeContextMenus;
-								// P3: 原生菜单挂载成功后，才摘除 DOM 注入器，防止异常导致两头落空
-								if (disposeWorkspaceMenuInjector) {
-									try { disposeWorkspaceMenuInjector(); } catch {}
-									disposeWorkspaceMenuInjector = undefined;
-								}
-							} else if (!disposeWorkspaceMenuInjector) {
-								disposeWorkspaceMenuInjector = setupWorkspaceMenuInjector(getTranslator());
-							}
-						}
-					} else {
-						if (disposeNativeContextMenus) {
-							try { disposeNativeContextMenus(); } catch {}
-							disposeNativeContextMenus = undefined;
-						}
-						mountedContextMenuService = undefined;
-						if (!disposeWorkspaceMenuInjector) {
-							disposeWorkspaceMenuInjector = setupWorkspaceMenuInjector(getTranslator());
-						}
-					}
-				} catch (err) {
-					console.warn("archive-manager: reconcile native context menu failed", err);
-				}
-			};
-
-			reconcileNativeContextMenu();
-			void Promise.resolve().then(() => {
-				try { reconcileNativeContextMenu(); } catch {}
-			});
-			ctx.effect(() => setupSidebarRowContextMenu(), "archive-manager: sidebar row contextmenu trigger");
-			installSettingsNavIcon(ctx);
-			const unsubscribeSidebar = typeof ctx.on === "function" ? ctx.on("slots/changed", (key: string) => {
-				if (key !== "sidebar.workspaces" && key !== "contextMenu.content" && key !== "contextMenu") return;
-				try {
-					reconcileSidebar();
-					reconcileNativeContextMenu();
-				}
-				catch (error) { console.warn("archive-manager: sidebar mode switch failed", error); }
-			}) : undefined;
-			ctx.effect(() => () => {
-				unsubscribeSidebar?.();
-				try { disposeNativeContextMenus?.(); } catch {}
-				disposeNativeContextMenus = undefined;
-				mountedContextMenuService = undefined;
-				try { disposeWorkspaceMenuInjector?.(); } catch {}
-				disposeWorkspaceMenuInjector = undefined;
-				disposeMenu?.();
-				disposeFavoriteMenu?.();
-				disposeMoveMenu?.();
-				disposeDialog?.();
-				disposeArchiveDialog?.();
-				disposeToast?.();
-			}, "archive-manager: sidebar mode");
-
-			const buildArchivedSectionProps = () => ({
-				archiveSessions,
-				archiveSession: (id: string, options?: { stopActivity?: boolean }) => ctx.workspaces.archiveSession(id, options),
-				sessionStore: bindObservable(ctx.sessions.list),
-				workspaceStore: bindObservable(ctx.workspaces.list),
-				unarchiveSession,
-				deleteSession,
-				unarchiveSessions,
-				deleteArchivedSessions,
-				archivedSessionMetadata, openConversation, focusSessionWorkspace, viewState: archiveViewState,
-				favoriteSessions, setSessionFavorite, favoriteSync: favoriteRowStore, organizeBatch, diagnoseOrphanSubagents, cleanOrphanSubagents, diagnoseSessionCaches, rebuildSessionCaches, refreshCacheLists, searchSessionContent, searchArchivedContent, previewArchivedSession, previewSession, exportSessionMarkdown,
-				t: ctx.locale.bind(NS)
-			});
-
-			const callSettingsApi = async (path: "/sidebar-entry" | "/sidebar-favorite-star" | "/open-in-explorer", options?: RequestInit) => {
-				const targetUrl = resolveApiUrl(`/api/local/dsh-archive-personal${path}`);
-				const reqHeaders = Object.assign({
-					"content-type": "application/json",
-					"x-local-archive-settings": "1",
-				}, options?.headers);
-				const response = await fetch(targetUrl, Object.assign({}, options, { headers: reqHeaders }));
-				const data = await response.json();
-				if (!response.ok || !data || data.ok === false) {
-					throw new Error((data && typeof data === "object" && typeof data.error === "string" ? data.error : undefined) || `HTTP ${response.status}`);
-				}
-				return data;
-			};
-
-			let offSettingsSection: (() => void) | null = null;
-			let offSettingsSectionIcon: (() => void) | null = null;
-			let settingsSectionSupported = false;
-
-			const ArchiveNavIcon = ({ size = 16 }: { size?: number }) => (0, react_jsx_runtime.jsx)("svg", {
-			xmlns: "http://www.w3.org/2000/svg",
-			viewBox: "0 0 16 16",
-			width: size,
-			height: size,
-			fill: "none",
-			stroke: "currentColor",
-			strokeWidth: 1.3,
-			strokeLinecap: "round",
-			strokeLinejoin: "round",
-			children: [
-				(0, react_jsx_runtime.jsx)("path", { d: "M13.5 2.5H2.5C1.94772 2.5 1.5 2.94772 1.5 3.5V4.5C1.5 5.05228 1.94772 5.5 2.5 5.5H13.5C14.0523 5.5 14.5 5.05228 14.5 4.5V3.5C14.5 2.94772 14.0523 2.5 13.5 2.5Z" }),
-				(0, react_jsx_runtime.jsx)("path", { d: "M2.5 5.5V13.5C2.5 13.7652 2.60536 14.0196 2.79289 14.2071C2.98043 14.3946 3.23478 14.5 3.5 14.5H12.5C12.7652 14.5 13.0196 14.3946 13.2071 14.2071C13.3946 14.0196 13.5 13.7652 13.5 13.5V5.5" }),
-				(0, react_jsx_runtime.jsx)("path", { d: "M6.5 9.5H9.5" })
-			]
+		const organizeBatch = createSessionOrganizer({
+			workspaces: ctx.workspaces.list, sessions: ctx.sessions.list,
+			archive: (id) => ctx.workspaces.archiveSession(id), restore: async (id) => { await unarchiveOne(id); return undefined; },
+			deleteOne: (id) => registryCall("deleteSession", id), getFavorites: favoriteSessions, refresh: () => ctx.sessions.refresh?.(), currentSessionId,
 		});
 
-		const mountSettingsSection = () => {
-				if (!settingsSectionSupported || offSettingsSection) return;
-				if (sidebarController && !sidebarController.isSettingsSectionEnabled()) return;
-				try {
-					const iconRes = (ctx.slots.register as unknown as (spec: object, comp: unknown) => () => void)({
-						name: "settings.section.icon",
-						id: "archive-manager",
-						locale: NS,
-					}, ArchiveNavIcon);
-					offSettingsSectionIcon = typeof iconRes === "function" ? iconRes : null;
-				} catch {
-					offSettingsSectionIcon = null;
-				}
-				try {
-					const unreg = ctx.slots.register({
-						name: "settings.section",
-						id: "archive-manager",
-						order: 45,
-						label: () => ctx.locale.bind(NS)("archives.title"),
-						icon: "archive",
-						locale: NS,
-						inject: buildArchivedSectionProps
-					}, ArchivedSessionsSection);
-					offSettingsSection = typeof unreg === "function" ? (unreg as () => void) : () => {};
-				} catch (reason) {
-					console.warn("archive-manager: register settings.section failed:", reason);
-					offSettingsSection = null;
-				}
-			};
+		const confirmStore = createSignalStore<SidebarConfirmRequest | null>(null);
+		const toastStore = createSignalStore<{ text: string; tone?: "success" | "danger"; seq: number } | null>(null);
+		const showToast = (text: string, tone: "success" | "danger" = "success") => toastStore.set({ text, tone, seq: Date.now() });
 
-			const unmountSettingsSection = () => {
-				if (offSettingsSectionIcon) {
-					try { offSettingsSectionIcon(); } catch {}
-					offSettingsSectionIcon = null;
-				}
-				if (offSettingsSection) {
-					try { offSettingsSection(); } catch {}
-					offSettingsSection = null;
-				}
-			};
-
-			const syncSettingsSection = () => {
-				if (sidebarController?.isSettingsSectionEnabled?.() ?? true) {
-					mountSettingsSection();
-				} else {
-					unmountSettingsSection();
-				}
-			};
-
-			sidebarController = setupSidebarEntry(ctx, {
-				callApi: callSettingsApi,
-				renderPanel: (ownerProps) => (0, react_jsx_runtime.jsx)(ArchivedSessionsSection, Object.assign({}, buildArchivedSectionProps(), ownerProps)),
-				injectProps: buildArchivedSectionProps,
-				ns: NS,
-				onSidebarFavoriteStarModeChange: (mode: FavoriteStarMode) => {
-					if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dsham-favorite-star-toggle", { detail: { mode, enabled: mode !== "none" } }));
-				},
-				onSidebarFavoriteStarChange: (enabled: boolean) => {
-					if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dsham-favorite-star-toggle", { detail: { enabled } }));
-				},
-				onLocationChange: () => {
-					syncSettingsSection();
-				},
-			});
-			ctx.effect(() => () => {
-				sidebarController?.destroy();
-				unmountSettingsSection();
-			}, "archive-manager: sidebar entry");
-
-			ctx.slots.inject("settings.section", () => {
-				settingsSectionSupported = true;
-				try {
-					if (sidebarController && !sidebarController.isSettingsSectionEnabled()) {
-						return () => {
-							settingsSectionSupported = false;
-							unmountSettingsSection();
-						};
-					}
-					try {
-						const iconRes = (ctx.slots.register as unknown as (spec: object, comp: unknown) => () => void)({
-							name: "settings.section.icon",
-							id: "archive-manager",
-							locale: NS,
-						}, ArchiveNavIcon);
-						offSettingsSectionIcon = typeof iconRes === "function" ? iconRes : null;
-					} catch {
-						offSettingsSectionIcon = null;
-					}
-					const unreg = ctx.slots.register({
-						name: "settings.section",
-						id: "archive-manager",
-						order: 45,
-						label: () => ctx.locale.bind(NS)("archives.title"),
-						icon: "archive",
-						locale: NS,
-						inject: buildArchivedSectionProps
-					}, ArchivedSessionsSection);
-					offSettingsSection = typeof unreg === "function" ? (unreg as () => void) : () => {};
-					return () => {
-						settingsSectionSupported = false;
-						unmountSettingsSection();
-					};
-				} catch (reason) {
-					console.warn("archive-manager: register settings.section failed:", reason);
-					return () => {
-						settingsSectionSupported = false;
-					};
-				}
-			});
+		function GlobalToastOverlay() {
+			const toast = react.useSyncExternalStore(toastStore.subscribe, toastStore.get, toastStore.get);
+			if (!toast) return null;
+			const Toast = (ui as Record<string, unknown>).Toast as React.ComponentType<{ text: ReactNode; tone?: "success" | "danger"; holdMs?: number; onDone?: () => void }> | undefined;
+			return typeof Toast === "function"
+				? h(Toast, { key: toast.seq, text: toast.text, tone: toast.tone, holdMs: 3000, onDone: () => { if (toastStore.get()?.seq === toast.seq) toastStore.set(null); } })
+				: h("div", { key: toast.seq, className: "dsham_toastFallback", "data-tone": toast.tone, role: toast.tone === "danger" ? "alert" : "status" }, toast.text);
 		}
-		//#endregion
-		/** Pure derivation surface for dsh-archive-manager self-tests (no-op for the runtime). */
-		/** 分叉失败由父组件提示，避免列表引用父组件内部作用域。 */
-        async function forkWithFeedback(sessionId: string, fork: (sessionId: string) => Promise<unknown>, notify: (message: string) => void, t: Translate) {
-            try { await fork(sessionId); }
-            catch (reason) { notify(formatForkError(reason, t)); }
-        }
-        exports.__test = {
-            computeSubmenuPosition,
-            mergeSubmenuMeasurement,
-            movableWorkspaces,
-            MoveSubmenu,
-            forkWithFeedback,
-            hasNativeContextMenuService,
-			favoritesOnlyVisibility,
-			favoriteGroupPredicate,
-			createFavoriteRowStore,
-			ONLY_ARCHIVED_TEXTS,
-			FOLLOW_GLOBAL_TEXTS,
-			unarchivedSessionIds,
-			ArchiveSelectionToolbar,
-			ArchivedSessionsSection,
-			zh, en, ja, es, fr, de, ru, pt,
-			displayTitle,
-			isUnknownSessionError,
-			deriveArchivedGroups,
-			sortArchivedGroups,
-			deriveArchivedBatchIds,
-			archivedSessionIdsInGroups,
-			pruneArchivedSelection,
-			toggleArchivedSelection,
-			toggleRangeSelection,
-			archivedDeleteFeedback,
-			isWorkspaceTaskCandidate,
-			isWorkspaceDeleteMenuItem,
-			workspaceMenuTriggerFrom,
-			findRowMenuButton,
-			isRowMenuButton,
-			setupSidebarRowContextMenu,
-			applySettingsNavIcon,
-			restoreSettingsNavIcon,
-			installSettingsNavIcon,
-			mutationTouches,
-			resolveRowHasStatus,
-			activeSessionActivity,
-			activeSessionRefusal,
-			activeArchiveFromMessage,
-			archiveSessionsViaOfficial,
-			unarchiveSessionsViaOfficial,
-			createUnarchiveSession,
-			bindObservable,
-			ARCHIVE_MANAGER_REMOTE,
-			currentSessionId,
-			setupSidebarEntry,
-			ArchiveBundleConfigCard,
-			ArchiveBundleConfigCardWrapper,
-			setupWorkspaceFavoritesOnly,
+
+		function SidebarConfirmPopover({ t }: { t: Translate }) {
+			const request = react.useSyncExternalStore(confirmStore.subscribe, confirmStore.get, confirmStore.get);
+			const [submitting, setSubmitting] = react.useState(false);
+			const [errMsg, setErrMsg] = react.useState<string | null>(null);
+			const cardRef = react.useRef<HTMLDivElement>(null);
+			const [pos, setPos] = react.useState({ top: 120, left: 260 });
+			const rowKey = request ? (request.kind === "delete-session" ? `session:${request.sessionId}` : `workspace:${request.workspaceId}`) : null;
+			const close = () => { if (submitting) return; const k = rowKey; confirmStore.set(null); setErrMsg(null); if (k) setTimeout(() => focusSidebarRow(k), 0); };
+
+			react.useLayoutEffect(() => {
+				if (!request || !rowKey || typeof window === "undefined") return;
+				const place = () => {
+					const row = document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(rowKey)}"]`);
+					const cardH = cardRef.current?.offsetHeight || 160;
+					let left = 260; let top = Math.max(16, Math.round((window.innerHeight - cardH) / 2));
+					if (row) {
+						const r = row.getBoundingClientRect();
+						left = r.right + 10 > window.innerWidth - 306 ? Math.max(16, r.left - 300) : r.right + 10;
+						top = Math.min(Math.max(16, r.top - 8), Math.max(16, window.innerHeight - cardH - 16));
+					}
+					setPos({ top, left });
+				};
+				place(); window.addEventListener("resize", place); return () => window.removeEventListener("resize", place);
+			}, [request, rowKey]);
+
+			react.useEffect(() => {
+				if (!request) return;
+				setErrMsg(null); cardRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+				const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+				window.addEventListener("keydown", onKey, true); return () => window.removeEventListener("keydown", onKey, true);
+			}, [request]);
+
+			if (!request) return null;
+			const isDel = request.kind === "delete-session";
+			const onConfirm = async () => {
+				if (submitting) return;
+				setSubmitting(true); setErrMsg(null);
+				try {
+					if (isDel) await deleteSession(request.sessionId);
+					else {
+						const snap = ctx.workspaces.list?.getSnapshot?.();
+						const ws = snap?.items.find((w) => w.workspaceId === request.workspaceId);
+						const archived = new Set(snap?.archivedSessionIds ?? []);
+						const ids = ws ? ws.sessionIds.filter((id) => isWorkspaceTaskCandidate(id, ctx.sessions.list?.getSnapshot?.()?.byId ?? {}, archived)) : [];
+						if (ids.length) { const res = await archiveSessions(ids); if (res.failures?.length) throw new Error(formatBatchFailures(res.failures, t)); }
+					}
+					confirmStore.set(null);
+				} catch (r) { setErrMsg(isDel ? formatDeleteError(r, t) : errorMessage(r)); }
+				finally { setSubmitting(false); }
+			};
+
+			return createPortal(
+				h("div", { className: "dsham_sidebarCardRoot" },
+					h("div", { className: "dsham_sidebarCardBackdrop", onClick: close }),
+					h("div", { ref: cardRef, className: "dsham_sidebarCard", role: "alertdialog", "aria-modal": true, style: { top: pos.top, left: pos.left } },
+						h("h3", { className: "dsham_sidebarCardTitle" }, isDel ? t("deleteSession.confirmTitle") : t("archiveWorkspace.title", { n: request.count })),
+						h("p", { className: "dsham_sidebarCardDesc" }, isDel ? t("deleteSession.desc", { name: request.title }) : t("archiveWorkspace.desc", { name: request.title })),
+						errMsg ? h("div", { className: "dsham_sidebarCardError", role: "alert" }, errMsg) : null,
+						h("div", { className: "dsham_sidebarCardFooter" },
+							h("button", { type: "button", className: "dsham_sidebarCardBtn dsham_sidebarCardBtnCancel", disabled: submitting, onClick: close }, t("cancel")),
+							h("button", { type: "button", className: "dsham_sidebarCardBtn dsham_sidebarCardBtnDanger", disabled: submitting, onClick: () => void onConfirm() }, submitting ? t(isDel ? "deleteSession.pending" : "archiveWorkspace.pending") : t(isDel ? "deleteSession.title" : "archiveWorkspace.confirm")),
+						),
+					),
+				), document.body,
+			);
+		}
+
+		function MoveSessionMenuItem({ sessionId, useMenuOpenState, t }: { sessionId: string; useMenuOpenState: () => readonly [boolean, (open: boolean) => void]; t: Translate }) {
+			const [, setMenuOpen] = useMenuOpenState();
+			const submenuId = react.useId();
+			const [subOpen, setSubOpen] = react.useState(false);
+			const [subPos, setSubPos] = react.useState<{ top: number; left: number; maxHeight: number; side: "right" | "left" } | null>(null);
+			const [moving, setMoving] = react.useState(false);
+			const rowRef = react.useRef<HTMLDivElement>(null);
+			const subMenuRef = react.useRef<HTMLDivElement>(null);
+			const leaveTimer = react.useRef<ReturnType<typeof setTimeout> | null>(null);
+			const measured = react.useRef<{ height?: number; width?: number }>({});
+			const workspaces = movableWorkspaces(ctx.workspaces.list?.getSnapshot?.()?.items ?? [], sessionId);
+
+			react.useEffect(() => {
+				const trigger = rowRef.current?.querySelector<HTMLButtonElement>(':scope > div > button[role="menuitem"], :scope > button[role="menuitem"]');
+				if (!trigger) return;
+				trigger.setAttribute("aria-haspopup", "menu"); trigger.setAttribute("aria-expanded", String(subOpen));
+				if (subOpen) trigger.setAttribute("aria-controls", submenuId); else trigger.removeAttribute("aria-controls");
+			}, [subOpen, submenuId]);
+
+			const updatePos = (mh?: number, mw?: number) => {
+				if (!rowRef.current) return;
+				measured.current = mergeSubmenuMeasurement(measured.current, mh, mw);
+				const next = computeSubmenuPosition({ triggerRect: rowRef.current.getBoundingClientRect(), viewport: { width: typeof window !== "undefined" ? window.innerWidth : 1024, height: typeof window !== "undefined" ? window.innerHeight : 768 }, itemCount: workspaces.length, measuredHeight: measured.current.height, measuredWidth: measured.current.width });
+				setSubPos((p) => (p && p.top === next.top && p.left === next.left && p.maxHeight === next.maxHeight && p.side === next.side) ? p : next);
+			};
+
+			const handleEnter = () => { if (leaveTimer.current) clearTimeout(leaveTimer.current); updatePos(); setSubOpen(true); };
+			const handleLeave = () => { leaveTimer.current = setTimeout(() => setSubOpen(false), 180); };
+			react.useLayoutEffect(() => { if (subOpen && subMenuRef.current && subMenuRef.current.offsetHeight > 0) updatePos(subMenuRef.current.offsetHeight, subMenuRef.current.offsetWidth); }, [subOpen, workspaces.length]);
+			react.useEffect(() => {
+				if (!subOpen || typeof window === "undefined") return;
+				const rep = () => updatePos();
+				window.addEventListener("resize", rep); window.addEventListener("scroll", rep, true);
+				return () => { window.removeEventListener("resize", rep); window.removeEventListener("scroll", rep, true); };
+			}, [subOpen, workspaces.length]);
+			react.useEffect(() => () => { if (leaveTimer.current) clearTimeout(leaveTimer.current); }, []);
+
+			if (!hasMoveMenuPrimitives()) return null;
+			return h("div", { ref: rowRef, className: "dsham_moveSessionWrap", onMouseEnter: handleEnter, onMouseLeave: handleLeave },
+				h(ui.MenuItemButton, {
+					icon: FolderArrowIcon(14), onSelect: handleEnter,
+					children: h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", gap: 8 } },
+						h("span", null, t("menu.moveSession")),
+						h("svg", { viewBox: "0 0 16 16", width: 12, height: 12, fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, style: { marginLeft: "auto", opacity: 0.65 } }, h("path", { d: "M6 3.5L10.5 8L6 12.5" })),
+					),
+				}),
+				subOpen && subPos ? h(MoveSubmenu, {
+					surfaceRef: subMenuRef, submenuId, pos: subPos, workspaces, moving, t, onEnter: handleEnter, onLeave: handleLeave,
+					onSelect: async (wsId, wsTitle) => {
+						if (moving) return;
+						setMoving(true); setSubOpen(false); setMenuOpen(false);
+						try { await moveSession(sessionId, wsId); showToast(t("moveSession.success", { name: wsTitle }), "success"); }
+						catch (err) { console.warn("archive-manager: move session failed", err); showToast(errorMessage(err), "danger"); }
+						finally { setMoving(false); }
+					},
+				}) : null,
+			);
+		}
+
+		const callSettingsApi = async (path: "/sidebar-entry" | "/sidebar-favorite-star" | "/open-in-explorer", options?: RequestInit) => {
+			const res = await fetch(resolveApiUrl(`/api/local/dsh-archive-personal${path}`), { ...options, headers: { "content-type": "application/json", "x-local-archive-settings": "1", ...options?.headers } });
+			const data = await res.json();
+			if (!res.ok || !data || data.ok === false) throw new Error((typeof data?.error === "string" && data.error) || `HTTP ${res.status}`);
+			return data;
 		};
-		exports.apply = apply;
-		exports.inject = inject;
-		return module.exports;
+
+		let isNativeSessionMenuMounted = false;
+		const sessionMenuSlot = "sidebar.workspaces.session.menu.item";
+		const shouldYieldToNative = () => isNativeSessionMenuMounted && hasNativeContextMenuService((name) => { try { return ctx.get?.(name); } catch { return undefined; } });
+		const slotFallbackItem = (kind: "delete" | "favorite") => function FallbackItem({ sessionId, displayTitle: title, useMenuOpenState, t }: { sessionId: string; displayTitle?: string; useMenuOpenState: () => readonly [boolean, (open: boolean) => void]; t: Translate }) {
+			if (shouldYieldToNative()) return null;
+			const [, setMenuOpen] = useMenuOpenState();
+			const fav = kind === "favorite" && (() => { const s = react.useSyncExternalStore(favoriteRowStore.subscribe, favoriteRowStore.getSnapshot); return s.ready && s.ids.has(sessionId); })();
+			const label = kind === "delete" ? t("menu.deleteSession") : t(fav ? "organizer.unfavorite" : "organizer.favorite");
+			const icon = kind === "delete" ? h(ui.IconTrashOutlineRegular, { size: 14 }) : StarIcon(fav, 16);
+			const onSelect = () => { setMenuOpen(false); if (kind === "delete") confirmStore.set({ kind: "delete-session", sessionId, title: title || sessionId }); else void favoriteRowStore.toggle(sessionId); };
+			return typeof ui.MenuItemButton === "function" ? h(ui.MenuItemButton, { danger: kind === "delete", icon, onSelect, children: label }) : h("button", { type: "button", role: "menuitem", onClick: onSelect }, label);
+		};
+
+		const hostSidebarDeclaresSessionMenu = () => {
+			if (typeof ctx.slots.entries !== "function") return false;
+			if (ctx.slots.entries("sidebar.workspaces").some((e) => e.children?.[sessionMenuSlot] !== undefined) || ctx.slots.entries("contextMenu.content").some((e) => e.children?.[sessionMenuSlot] !== undefined)) return true;
+			try { return ctx.get("contextMenus") !== undefined && ctx.slots.entries("contextMenu.content").length > 0; } catch { return false; }
+		};
+
+		const sidebarDisposers: (() => void)[] = [];
+		let sidebarMounted = false;
+		const reconcileSidebar = () => {
+			if (sidebarMounted || !hostSidebarDeclaresSessionMenu()) return;
+			sidebarMounted = true;
+			sidebarDisposers.push(
+				ctx.slots.inject(sessionMenuSlot, () => ctx.slots.register({ name: sessionMenuSlot, id: "archive-manager.delete-session", order: 9999, locale: NS, inject: () => ({}) }, slotFallbackItem("delete"))),
+				ctx.slots.inject(sessionMenuSlot, () => ctx.slots.register({ name: sessionMenuSlot, id: "archive-manager.favorite", order: 1, locale: NS, inject: () => ({}) }, slotFallbackItem("favorite"))),
+				...(hasMoveMenuPrimitives() ? [ctx.slots.inject(sessionMenuSlot, () => ctx.slots.register({ name: sessionMenuSlot, id: "archive-manager.move-session", order: 480, locale: NS, inject: () => ({}) }, MoveSessionMenuItem))] : []),
+				ctx.slots.inject("shell.overlay", () => ctx.slots.register({ name: "shell.overlay", id: "archive-manager.confirm-popover", locale: NS, inject: () => ({ t: ctx.locale.bind(NS) }) }, SidebarConfirmPopover)),
+				ctx.slots.inject("shell.overlay", () => ctx.slots.register({ name: "shell.overlay", id: "archive-manager.toast", locale: NS, inject: () => ({}) }, GlobalToastOverlay)),
+			);
+		};
+		reconcileSidebar();
+
+		let disposeNativeMenus: (() => void) | undefined;
+		let mountedContextMenuService: unknown;
+		const getT = () => { try { return typeof ctx.locale?.bind === "function" ? ctx.locale.bind(NS) : ((k: string) => k); } catch { return (k: string) => k; } };
+
+		const reconcileNativeContextMenu = () => {
+			try {
+				const svc = ctx.get?.("contextMenus") ?? (ctx as unknown as { contextMenus?: { register?: (d: unknown) => () => void } }).contextMenus;
+				if (!svc || typeof svc.register !== "function") { disposeNativeMenus?.(); disposeNativeMenus = undefined; mountedContextMenuService = undefined; isNativeSessionMenuMounted = false; return; }
+				if (mountedContextMenuService === svc && disposeNativeMenus) return;
+				disposeNativeMenus?.(); disposeNativeMenus = undefined;
+
+				const reg = ctx.slots.register as unknown as (spec: object, comp: unknown) => () => void;
+				const cleanups: (() => void)[] = [];
+				try {
+					cleanups.push(
+						reg({ name: "contextMenu.icon", key: "archive-manager.explorer" }, () => FolderArrowIcon(14)),
+						reg({ name: "contextMenu.icon", key: "archive-manager.star-fill" }, () => StarIcon(true, 14, true)),
+						reg({ name: "contextMenu.icon", key: "archive-manager.star-outline" }, () => StarIcon(false, 14)),
+						reg({ name: "contextMenu.icon", key: "archive-manager.workspace-archive" }, () => ArchiveBoxIcon({ size: 14, mark: true })),
+					);
+				} catch {}
+				cleanups.push(
+					svc.register({
+						id: "archive-manager.session-favorite", target: "session", order: 1, observe: () => [favoriteRowStore, ctx.locale],
+						resolve: ({ sessionId }: { sessionId: string }) => {
+							const fav = favoriteRowStore.getSnapshot().ready && favoriteRowStore.getSnapshot().ids.has(sessionId);
+							return [{ id: "favorite", label: getT()(fav ? "organizer.unfavorite" : "organizer.favorite"), icon: { key: fav ? "archive-manager.star-fill" : "archive-manager.star-outline" }, run: () => { void favoriteRowStore.toggle(sessionId); } }];
+						},
+					}),
+					svc.register({
+						id: "archive-manager.session-delete", target: "session", order: 9999, observe: () => [ctx.locale],
+						resolve: ({ sessionId, displayTitle: title }: { sessionId: string; displayTitle?: string }) => [{ id: "delete-session", label: getT()("menu.deleteSession"), icon: { key: "workspace.delete" }, danger: true, afterContent: true, run: () => confirmStore.set({ kind: "delete-session", sessionId, title: title || sessionId }) }],
+					}),
+					svc.register({
+						id: "archive-manager.workspace-actions", target: "workspace", order: 250, observe: () => [ctx.workspaces.list, ctx.sessions.list, ctx.locale],
+						resolve: ({ workspaceId, path, displayTitle: title }: { workspaceId: string; path?: string; displayTitle?: string }) => {
+							const snap = ctx.workspaces.list?.getSnapshot?.();
+							const ws = snap?.items.find((w) => w.workspaceId === workspaceId);
+							const archived = new Set(snap?.archivedSessionIds ?? []);
+							const count = ws ? ws.sessionIds.filter((id) => isWorkspaceTaskCandidate(id, ctx.sessions.list?.getSnapshot?.()?.byId ?? {}, archived)).length : 0;
+							const t = getT();
+							const wsPath = path ?? ws?.path ?? ws?.cwd;
+							const items = wsPath ? [
+								{ id: "copy-workspace-path", label: t("menu.copyWorkspacePath"), icon: { key: "workspace.copy" }, run: () => { void copySessionText(wsPath).catch(() => {}); } },
+								{ id: "open-in-explorer", label: t("menu.openInExplorer"), icon: { key: "archive-manager.explorer" }, run: () => { void fetch(resolveApiUrl("/open-in-app/open"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ app: "explorer", path: wsPath }) }).catch(() => null).then((r) => { if (!r?.ok) return callSettingsApi("/open-in-explorer", { method: "POST", body: JSON.stringify({ path: wsPath, workspaceId }) }).catch((e) => console.warn("archive-manager: open in explorer failed", e)); }); } },
+							] : [];
+							items.push({ id: "archive-workspace", label: t("menu.archiveWorkspace"), icon: { key: "archive-manager.workspace-archive" }, disabled: count === 0, separatorBefore: true, run: () => { if (count > 0) confirmStore.set({ kind: "archive-workspace", workspaceId, title: title || workspaceId, count }); } } as never);
+							return items;
+						},
+					}),
+				);
+				isNativeSessionMenuMounted = true; mountedContextMenuService = svc;
+				disposeNativeMenus = () => { isNativeSessionMenuMounted = false; for (const fn of cleanups.reverse()) try { fn(); } catch {} };
+			} catch (err) { console.warn("archive-manager: reconcile native context menu failed", err); }
+		};
+
+		reconcileNativeContextMenu();
+		void Promise.resolve().then(reconcileNativeContextMenu);
+		ctx.effect(() => setupSidebarRowContextMenu(), "archive-manager: sidebar row contextmenu trigger");
+		installSettingsNavIcon(ctx);
+
+		const unsubSlots = ctx.on?.("slots/changed", (key: string) => { if (key === "sidebar.workspaces" || key === "contextMenu.content" || key === "contextMenu") { reconcileSidebar(); reconcileNativeContextMenu(); } });
+		ctx.effect(() => () => { unsubSlots?.(); disposeNativeMenus?.(); disposeNativeMenus = undefined; mountedContextMenuService = undefined; for (const fn of sidebarDisposers) try { fn(); } catch {} }, "archive-manager: sidebar mode");
+
+		const buildArchivedSectionProps = (): ArchiveProps => ({
+			archiveSessions, archiveSession: (id, options) => ctx.workspaces.archiveSession(id, options),
+			sessionStore: bindObservable(ctx.sessions.list), workspaceStore: bindObservable(ctx.workspaces.list),
+			unarchiveSession, deleteSession, unarchiveSessions, deleteArchivedSessions, archivedSessionMetadata,
+			openConversation, focusSessionWorkspace, viewState: archiveViewState, favoriteSessions, setSessionFavorite,
+			favoriteSync: favoriteRowStore, organizeBatch, refreshCacheLists, t: ctx.locale.bind(NS),
+			diagnoseOrphanSubagents: () => registryCall("diagnoseOrphanSubagents"),
+			cleanOrphanSubagents: (input = {}) => registryCall("cleanOrphanSubagents", input ?? {}),
+			diagnoseSessionCaches: () => registryCall("diagnoseSessionCaches"),
+			rebuildSessionCaches: (input) => registryCall("rebuildSessionCaches", input),
+			searchSessionContent: (input) => registryCall("searchSessionContent", input),
+			searchArchivedContent: (input) => registryCall("searchArchivedContent", input),
+			previewArchivedSession: (input) => registryCall("previewArchivedSession", input),
+			previewSession: (input) => registryCall("previewSession", input),
+			exportSessionMarkdown: (input) => registryCall("exportSessionMarkdown", input),
+		});
+
+		let offSettings: (() => void) | null = null; let offSettingsIcon: (() => void) | null = null; let settingsSupported = false;
+		const unmountSettings = () => { try { offSettingsIcon?.(); } catch {} try { offSettings?.(); } catch {} offSettingsIcon = null; offSettings = null; };
+		const mountSettings = () => {
+			if (!settingsSupported || offSettings || (sidebarController && !sidebarController.isSettingsSectionEnabled())) return;
+			try { const r = (ctx.slots.register as unknown as (s: object, c: unknown) => () => void)({ name: "settings.section.icon", id: "archive-manager", locale: NS }, ArchiveBoxIcon); offSettingsIcon = typeof r === "function" ? r : null; } catch { offSettingsIcon = null; }
+			try { const u = ctx.slots.register({ name: "settings.section", id: "archive-manager", order: 45, label: () => ctx.locale.bind(NS)("archives.title"), icon: "archive", locale: NS, inject: buildArchivedSectionProps }, ArchivedSessionsSection); offSettings = typeof u === "function" ? (u as () => void) : () => {}; }
+			catch (r) { console.warn("archive-manager: register settings.section failed:", r); offSettings = null; }
+		};
+
+		sidebarController = setupSidebarEntry(ctx, {
+			callApi: callSettingsApi, ns: NS,
+			renderPanel: (ownerProps) => h(ArchivedSessionsSection, Object.assign({}, buildArchivedSectionProps(), ownerProps)),
+			injectProps: () => buildArchivedSectionProps() as unknown as Record<string, unknown>,
+			onSidebarFavoriteStarModeChange: (mode) => { if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dsham-favorite-star-toggle", { detail: { mode, enabled: mode !== "none" } })); },
+			onSidebarFavoriteStarChange: (enabled) => { if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dsham-favorite-star-toggle", { detail: { enabled } })); },
+			onLocationChange: () => { if (sidebarController?.isSettingsSectionEnabled?.() ?? true) mountSettings(); else unmountSettings(); },
+		});
+		ctx.effect(() => () => { sidebarController?.destroy(); unmountSettings(); }, "archive-manager: sidebar entry");
+		ctx.slots.inject("settings.section", () => { settingsSupported = true; mountSettings(); return () => { settingsSupported = false; unmountSettings(); }; });
+	}
+
+	async function apply(ctx: ClientContext) {
+		applyWorkspaceBrowser(ctx);
+		const remote = ctx.get("remote");
+		const disposeRemote = remote ? await remote.$mount(ARCHIVE_MANAGER_REMOTE) : () => {};
+		return async () => { await disposeRemote(); };
+	}
+
+	exports.__test = {
+		computeSubmenuPosition, mergeSubmenuMeasurement, movableWorkspaces, MoveSubmenu, forkWithFeedback,
+		hasNativeContextMenuService, favoritesOnlyVisibility, favoriteGroupPredicate, createFavoriteRowStore,
+		ONLY_ARCHIVED_TEXTS, FOLLOW_GLOBAL_TEXTS, unarchivedSessionIds, ArchiveSelectionToolbar, ArchivedSessionsSection,
+		zh, en, displayTitle, isUnknownSessionError, deriveArchivedGroups, sortArchivedGroups,
+		deriveArchivedBatchIds, archivedSessionIdsInGroups, pruneArchivedSelection, toggleArchivedSelection,
+		toggleRangeSelection, archivedDeleteFeedback, isWorkspaceTaskCandidate, isWorkspaceDeleteMenuItem,
+		workspaceMenuTriggerFrom, findRowMenuButton, isRowMenuButton, setupSidebarRowContextMenu,
+		applySettingsNavIcon, restoreSettingsNavIcon, installSettingsNavIcon, mutationTouches, resolveRowHasStatus,
+		activeSessionActivity, activeSessionRefusal, activeArchiveFromMessage, archiveSessionsViaOfficial,
+		unarchiveSessionsViaOfficial, createUnarchiveSession, bindObservable, ARCHIVE_MANAGER_REMOTE, currentSessionId,
+		setupSidebarEntry, ArchiveBundleConfigCard, ArchiveBundleConfigCardWrapper, setupWorkspaceFavoritesOnly,
+	};
+	exports.apply = apply;
+	exports.inject = ["slots", "sessions", "workspaces", "locale", "remote", "typert"];
+	return module.exports;
 }

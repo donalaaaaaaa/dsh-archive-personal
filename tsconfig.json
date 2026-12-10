@@ -4,6 +4,7 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
@@ -11,5 +12,5 @@
     "useDefineForClassFields": true,
     "types": ["node", "react"]
   },
-  "include": ["src/**/*.ts", "test/types/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "test/types/**/*.ts"]
 }

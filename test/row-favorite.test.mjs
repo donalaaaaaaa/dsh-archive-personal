@@ -251,29 +251,16 @@ test("P2: 并发收藏请求交错且其中一个失败时，失败回滚不得�
 
 test("侧栏收藏星标与菜单图标标准尺寸对齐为 16×16 并复用前导插槽", async () => {
 	const { readFileSync } = await import("node:fs");
-	const src = readFileSync(fileURLToPath(new URL("../src/client.ts", import.meta.url)), "utf8");
-	// 切片终点用仍然存在的常量作哨兵：原来指向已删除的 ROW_FAVORITE_CSS，删死后切片会退化成整份文件。
-	const starFnStart = src.indexOf("function starSvg");
-	const starFnEnd = src.indexOf("const ROW_FAVORITE_BASE_CSS");
-	assert.ok(starFnStart >= 0 && starFnEnd > starFnStart, "starSvg 切片边界必须能在源码中定位");
-	const starFn = src.slice(starFnStart, starFnEnd);
-	assert.match(starFn, /<svg width="16" height="16" viewBox="0 0 16 16"/, "starSvg 必须输出标准 16×16 尺寸 SVG");
-	assert.doesNotMatch(starFn, /width="14" height="14"/, "starSvg 不应再出现缩小的 14×14 星标尺寸");
-	assert.match(src, /\.dsham_rowStar svg\{[^}]*width:16px;height:16px/, "CSS 中星标 SVG 必须设为 16px×16px");
-	assert.match(src, /\.dsham_starSlot\{[^}]*position:absolute/, "星标容器必须采用绝对定位覆盖前导插槽");
+	const styles = readFileSync(fileURLToPath(new URL("../src/client-styles.ts", import.meta.url)), "utf8");
+	const { starSvg } = await import("../src/client-helpers.ts");
+	assert.match(starSvg(true), /<svg width="16" height="16" viewBox="0 0 16 16"/, "starSvg 必须输出标准 16×16 尺寸 SVG");
+	assert.doesNotMatch(starSvg(false), /width="14" height="14"/, "starSvg 不应再出现缩小的 14×14 星标尺寸");
+	assert.match(styles, /\.dsham_rowStar svg\{[^}]*width:16px;height:16px/, "CSS 中星标 SVG 必须设为 16px×16px");
+	assert.match(styles, /\.dsham_starSlot\{[^}]*position:absolute/, "星标容器必须采用绝对定位覆盖前导插槽");
 });
 
-test("侧栏视图选项锚点 ONLY_ARCHIVED_TEXTS 完整覆盖官方全部 8 门语言", async () => {
-	const hostTexts = [
-		"仅显示已归档",
-		"Archived only",
-		"アーカイブのみ",
-		"Sólo archivado",
-		"Archivé uniquement",
-		"Nur archiviert",
-		"Только в архиве",
-		"Somente arquivado"
-	];
+test("侧栏视图选项锚点 ONLY_ARCHIVED_TEXTS 完整覆盖中英双语", async () => {
+	const hostTexts = ["仅显示已归档", "Archived only"];
 	const { ONLY_ARCHIVED_TEXTS } = bundle.__test;
 	assert.ok(Array.isArray(ONLY_ARCHIVED_TEXTS));
 	for (const text of hostTexts) {

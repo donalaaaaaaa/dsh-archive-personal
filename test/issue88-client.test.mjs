@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createOrganizerPanel, organizerZh, organizerEn, organizerRu } from '../src/archive-organizer-ui.ts';
+import { createOrganizerPanel, organizerZh, organizerEn } from '../src/archive-organizer-ui.ts';
 const translate = (key, values = {}) => Object.entries(values).reduce((s, [k,v]) => s.replaceAll(`{${k}}`, String(v)), organizerZh[key] ?? key);
 
 test('Issue88 cache card is conditional and uses the existing organizer style/action', () => {
@@ -11,7 +11,7 @@ test('Issue88 cache card is conditional and uses the existing organizer style/ac
   assert.doesNotMatch(renderToStaticMarkup(React.createElement(Panel, props)), /重建列表缓存/);
   const html = renderToStaticMarkup(React.createElement(Panel, { ...props, cacheCount: 2, onRebuildCaches() {} }));
   assert.match(html, /发现 2 个会话缺少可用列表缓存/); assert.match(html, /重建列表缓存/); assert.match(html, /dsham_organizer/);
-  for (const dictionary of [organizerZh, organizerEn, organizerRu]) assert.ok(dictionary['organizer.cacheDesc']);
+  for (const dictionary of [organizerZh, organizerEn]) assert.ok(dictionary['organizer.cacheDesc']);
 });
 
 test('Issue88 controller rebuilds one at a time, retains failures and retries only failures even if refresh fails', async () => {

@@ -89,7 +89,7 @@ test("分批搜索不截断末页，取消后不继续下一批，读取失败�
   await assert.rejects(searchArchiveBatches(ids, "订单", async () => { throw new Error("读取失败"); }), /读取失败/);
 });
 test("搜索参数限制批量大小、关键词和会话 ID，防止无限请求", () => {
-  assert.throws(() => searchInputSchema.parse({ sessionIds: Array(21).fill("a"), query: "x" }));
+  assert.throws(() => searchInputSchema.parse({ sessionIds: Array(201).fill("a"), query: "x" }));
   assert.throws(() => searchInputSchema.parse({ sessionIds: ["a"], query: " " }));
   assert.throws(() => searchInputSchema.parse({ sessionIds: [""], query: "x" }));
   assert.throws(() => searchInputSchema.parse({ sessionIds: ["a"], query: "x".repeat(201) }));

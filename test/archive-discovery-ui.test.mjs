@@ -172,29 +172,17 @@ test('预览按 Escape 只关闭自身，拦截外层设置关闭并在退出后
   } finally {env.dispose();if(previous===undefined)delete globalThis.window;else globalThis.window=previous;}
 });
 
-test("DateRange 轻量日历组件支持 8 门语言本地化与无障碍焦点属性", () => {
+test("DateRange 轻量日历组件支持中英双语本地化与无障碍焦点属性", () => {
   const dicts = {
     zh: { "discovery.timeRange": "时间范围", "discovery.today": "今天", "discovery.allTime": "全部时间", "locale.language": "zh" },
-    en: { "discovery.timeRange": "Date range", "discovery.today": "Today", "discovery.allTime": "All time", "locale.language": "en" },
-    ja: { "discovery.timeRange": "期間", "discovery.today": "今日", "discovery.allTime": "すべての期間", "locale.language": "ja" },
-    es: { "discovery.timeRange": "Rango de fechas", "discovery.today": "Hoy", "discovery.allTime": "Todo el tiempo", "locale.language": "es" },
-    fr: { "discovery.timeRange": "Plage de dates", "discovery.today": "Aujourd'hui", "discovery.allTime": "Tout l'historique", "locale.language": "fr" },
-    de: { "discovery.timeRange": "Zeitbereich", "discovery.today": "Heute", "discovery.allTime": "Gesamter Zeitraum", "locale.language": "de" },
-    ru: { "discovery.timeRange": "Период", "discovery.today": "Сегодня", "discovery.allTime": "Все время", "locale.language": "ru" },
-    pt: { "discovery.timeRange": "Intervalo de datas", "discovery.today": "Hoje", "discovery.allTime": "Todo o período", "locale.language": "pt" }
+    en: { "discovery.timeRange": "Date range", "discovery.today": "Today", "discovery.allTime": "All time", "locale.language": "en" }
   };
   const makeT = dict => key => dict[key] ?? key;
   const base = { label: "Date", fromLabel: "Updated from", toLabel: "To", onFrom() {}, onTo() {}, onClear() {} };
 
   const expectedWeekdays = {
     zh: ["一", "二", "三", "四", "五", "六", "日"],
-    en: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
-    ja: ["月", "火", "水", "木", "金", "土", "日"],
-    es: ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"],
-    fr: ["Lu", "Ma", "Me", "Je", "Ve", "Sa", "Di"],
-    de: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"],
-    ru: ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"],
-    pt: ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
+    en: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
   };
 
   for (const [lang, dict] of Object.entries(dicts)) {

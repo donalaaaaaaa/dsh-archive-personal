@@ -25,8 +25,7 @@ async function refreshers(ctx, artifact = 'src/client.ts') {
     assert.ok(from >= 0 && to > from, '生产刷新闭包提取标记必须存在');
     return source.slice(from, to);
   };
-  const code = take('const refreshCacheLists = async () =>', 'const cleanOrphanSubagents') +
-    take('const refreshSessionList = async () =>', 'const unarchiveOne');
+  const code = take('const refreshCacheLists = async () =>', 'const registryCall =');
   const output = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   return new Function('ctx', 'errorMessage', output + ';return { refreshCacheLists, refreshSessionList };')(ctx, errorMessage);
 }

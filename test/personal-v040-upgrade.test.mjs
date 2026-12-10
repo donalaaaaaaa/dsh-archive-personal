@@ -33,12 +33,6 @@ import {
 	createDiscoveryTools,
 	discoveryZh,
 	discoveryEn,
-	discoveryRu,
-	discoveryJa,
-	discoveryEs,
-	discoveryFr,
-	discoveryDe,
-	discoveryPt,
 } from "../src/archive-discovery-ui.ts";
 import { createOrganizerPanel } from "../src/archive-organizer-ui.ts";
 import { registerSettingsRoutes } from "../src/index.ts";
@@ -590,18 +584,9 @@ test("v0.4.0 前端发现与整理 UI：多处高亮、预览向上/向下加载
 		createElement: React.createElement,
 	};
 	const tools = createDiscoveryTools(hookReact);
-	// 验证 discovery 8 门语言词典键集合完全一致
-	const localeEntries = Object.entries({
-		zh: discoveryZh,
-		en: discoveryEn,
-		ru: discoveryRu,
-		ja: discoveryJa,
-		es: discoveryEs,
-		fr: discoveryFr,
-		de: discoveryDe,
-		pt: discoveryPt,
-	});
-	assert.equal(localeEntries.length, 8);
+	// 验证 discovery 中英双语词典键集合完全一致
+	const localeEntries = Object.entries({ zh: discoveryZh, en: discoveryEn });
+	assert.equal(localeEntries.length, 2);
 	const zhKeys = Object.keys(discoveryZh).sort();
 	for (const [lang, dict] of localeEntries) {
 		assert.deepEqual(Object.keys(dict).sort(), zhKeys, `discovery.${lang} 词条键必须与 zh 严格一致`);

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const clientSource = readFileSync(fileURLToPath(new URL('../src/client.ts', import.meta.url)), 'utf8');
+const clientSource = readFileSync(fileURLToPath(new URL('../src/client-styles.ts', import.meta.url)), 'utf8');
 const requireFallback = createRequire(import.meta.url);
 const CLIENT_BUNDLE = fileURLToPath(new URL('../lib/client.js', import.meta.url));
 

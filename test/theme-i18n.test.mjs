@@ -1,13 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { discoveryZh, discoveryEn, discoveryJa, discoveryEs, discoveryFr, discoveryDe, discoveryRu, discoveryPt } from '../src/archive-discovery-ui.ts';
-import { organizerZh, organizerEn, organizerJa, organizerEs, organizerFr, organizerDe, organizerRu, organizerPt } from '../src/archive-organizer-ui.ts';
+import { discoveryZh, discoveryEn } from '../src/archive-discovery-ui.ts';
+import { organizerZh, organizerEn } from '../src/archive-organizer-ui.ts';
 
-test('8门语言词条及动态占位符严格一致', () => {
-  const discoveryLangs = [discoveryZh, discoveryEn, discoveryJa, discoveryEs, discoveryFr, discoveryDe, discoveryRu, discoveryPt];
-  const organizerLangs = [organizerZh, organizerEn, organizerJa, organizerEs, organizerFr, organizerDe, organizerRu, organizerPt];
-
-  for (const group of [discoveryLangs, organizerLangs]) {
+test('中英双语词条及动态占位符严格一致', () => {
+  for (const group of [[discoveryZh, discoveryEn], [organizerZh, organizerEn]]) {
     const base = group[0];
     const baseKeys = Object.keys(base).sort();
     for (const dict of group) {

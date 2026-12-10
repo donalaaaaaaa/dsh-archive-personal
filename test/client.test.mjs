@@ -112,8 +112,8 @@ test("分叉失败向列表提示回调报告错误，成功时不提示", async
   assert.equal(messages.length, 1);
 });
 
-test("完整客户端 8 门内置语言词条和占位符严格一致", () => {
-  const langs = [t.zh, t.en, t.ja, t.es, t.fr, t.de, t.ru, t.pt];
+test("完整客户端中英双语词条和占位符严格一致", () => {
+  const langs = [t.zh, t.en];
   const zhKeys = Object.keys(t.zh).sort();
   for (const dict of langs) {
     assert.ok(dict, "词典必须存在");
@@ -125,7 +125,7 @@ test("完整客户端 8 门内置语言词条和占位符严格一致", () => {
   }
 });
 
-test("客户端 apply 启动时向 ctx.locale.register 完整注册全部 8 门内置语言", async () => {
+test("客户端 apply 启动时向 ctx.locale.register 完整注册中英双语", async () => {
   let registeredNamespace = null;
   let registeredDicts = null;
   const mockContext = {
@@ -146,8 +146,8 @@ test("客户端 apply 启动时向 ctx.locale.register 完整注册全部 8 门�
   await bundle.apply(mockContext);
   assert.equal(registeredNamespace, "archive-manager-workspace");
   assert.ok(registeredDicts);
-  assert.deepEqual(Object.keys(registeredDicts).sort(), ["de", "en", "es", "fr", "ja", "pt", "ru", "zh"]);
-  for (const lang of ["zh", "en", "ja", "es", "fr", "de", "ru", "pt"]) {
+  assert.deepEqual(Object.keys(registeredDicts).sort(), ["en", "zh"]);
+  for (const lang of ["zh", "en"]) {
     assert.equal(typeof registeredDicts[lang], "object", `${lang} 字典必须已注册`);
   }
 });
@@ -319,7 +319,6 @@ test("删除工作区菜单项优先按文案识别，文案变化时用 danger 
 	assert.equal(t.isWorkspaceDeleteMenuItem(item("删除工作区")), true);
 	assert.equal(t.isWorkspaceDeleteMenuItem(item("Delete workspace")), true);
 	assert.equal(t.isWorkspaceDeleteMenuItem(item("DELETE WORKSPACE")), true);
-	assert.equal(t.isWorkspaceDeleteMenuItem(item("Удалить рабочее пространство")), true);
 	assert.equal(t.isWorkspaceDeleteMenuItem(item("重命名", "Menu_item__a1")), false);
 	assert.equal(t.isWorkspaceDeleteMenuItem(item("Rename", "Menu_item__a1"), false), false);
 	assert.equal(t.isWorkspaceDeleteMenuItem(item("Delete", "Menu_danger__a1")), true, "未知语言可由 danger 类兜底");
@@ -343,7 +342,7 @@ test("工作区菜单上下文只认工作区行，会话行输入会清空", ()
 });
 
 test("设置导航图标使用独立 mask 注入，不改写宿主 svg", async () => {
-	const source = await readFile(fileURLToPath(new URL("../src/client.ts", import.meta.url)), "utf8");
+	const source = await readFile(fileURLToPath(new URL("../src/client-styles.ts", import.meta.url)), "utf8");
 	const built = await readFile(CLIENT_BUNDLE, "utf8");
 	for (const text of [source, built]) {
 		assert.match(text, /data-dsham-nav-icon/, "必须带独立标记属性");
@@ -829,7 +828,7 @@ test("DSH 0.2.2-rc.1 上下文菜单体系：会话菜单插槽就绪判定与�
 	assert.ok(registeredSlots.some(s => s.name === sessionMenuSlot && s.id === "archive-manager.delete-session"), "删除会话项必须注册");
 	assert.ok(registeredSlots.some(s => s.name === sessionMenuSlot && s.id === "archive-manager.favorite"), "收藏会话项必须注册");
 	assert.ok(registeredSlots.some(s => s.name === sessionMenuSlot && s.id === "archive-manager.move-session"), "移动工作区项必须注册");
-	assert.ok(registeredSlots.some(s => s.name === "shell.overlay" && s.id === "archive-manager.archive-workspace"), "归档工作区弹窗必须注册");
+	assert.ok(registeredSlots.some(s => s.name === "shell.overlay" && s.id === "archive-manager.confirm-popover"), "侧栏确认弹窗必须注册");
 
 	// 2. 验证原生上下文菜单被注册（工作区与会话）
 	const wsContribution = registeredMenus.find(m => m.id === "archive-manager.workspace-actions");
