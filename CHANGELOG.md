@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.4.1] - 2026-12-10
+
+### Internal Refactor & Size Reduction
+
+- **Client Split into Focused Modules**: Extracted the archive panel (`archive-panel.tsx`), client helper functions (`client-helpers.ts`), the single-injection stylesheet (`client-styles.ts`) and the string dictionaries (`i18n.ts`) out of `client.ts`, `workspace.ts` and the UI entry points; `client.ts` alone drops by roughly 4,900 lines. No behavior change is intended.
+- **Single-Shot Style Injection**: The plugin stylesheet is now injected once and deduplicated, so renders no longer append `<style>` elements repeatedly.
+
+### Localization Change (Please Read)
+
+- **Two-Locale Dictionary**: UI strings are now maintained in a single tuple table that carries Chinese and English side by side, which structurally prevents zh/en key drift.
+- **Six UI Locales Dropped**: The client therefore registers only `zh` and `en` with the host locale service. Users running `ja`, `es`, `fr`, `de`, `ru` or `pt` now see the host fallback (English) in this plugin's UI. Plugin name and description in `locale/*.json` still ship in all 8 languages. The "8-locale parity" stated in 0.4.0 no longer applies from 0.4.1 on.
+
+### Tooling
+
+- **Performance Benchmark Script**: Added `scripts/bench-perf.mjs` for before/after timing capture across search, preview and export paths.
+
 ## [0.4.0] - 2026-11-21
 
 ### Frontend Workbench UI/UX Overhaul
