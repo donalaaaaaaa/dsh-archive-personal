@@ -29,9 +29,10 @@ test('真实宿主正常 resolve 的列表业务失败必须保留重建成功�
   const manager = new SessionManager({ session: { list: async () => ({ ok: false, error: { message: 'synthetic list failure' } }) } });
   const ctx = { sessions: { manager, refresh: () => manager.refreshList(), list: { getSnapshot: () => manager.buildListSnapshot() } } };
   const source = await readFile(new URL('../../src/client.ts', import.meta.url), 'utf8');
+  // 与 test/session-refresh.test.mjs 使用同一组提取标记，避免函数被搬迁后锚点失效。
   const from = source.indexOf('const refreshCacheLists = async () =>');
-  const to = source.indexOf('const cleanOrphanSubagents', from);
-  assert.ok(from >= 0 && to > from);
+  const to = source.indexOf('const registryCall =', from);
+  assert.ok(from >= 0 && to > from, '生产刷新闭包提取标记必须存在');
   const code = ts.transpileModule(source.slice(from, to), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const refresh = new Function('ctx', 'errorMessage', code + ';return refreshCacheLists;')(ctx, errorMessage);
   let pending = true;
