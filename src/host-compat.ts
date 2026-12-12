@@ -39,14 +39,21 @@ export interface SessionsCompat {
 	announce(session: Session): void;
 }
 interface CacheCompat {
-	cachedSnapshot(meta: Header): { asOfSeq: number; values: object } | undefined;
-	coldSnapshot(meta: Header, inheritedEventCount: number, events: SessionEvent[]): { asOfSeq: number; values: object };
+	/** 0.2 代读取入口；0.3 起被 sessionData.getStatesFromCache 取代，故为可选。 */
+	cachedSnapshot?(meta: Header): { asOfSeq: number; values: object } | undefined;
+	/** 0.2 代冷重建入口；0.3 起官方不再提供，故为可选。 */
+	coldSnapshot?(meta: Header, inheritedEventCount: number, events: SessionEvent[]): { asOfSeq: number; values: object };
 	requireTable(): Pick<KvTable<string, CheckpointRecord>, "delete">;
+}
+/** 0.3 代起，投影缓存快照的解码移动到 sessionData 上执行。 */
+interface SessionDataCompat {
+	getStatesFromCache?(header: Header, keys?: readonly string[], options?: { acceptLowerFormatVersion?: boolean }): { asOfSeq: number; values: object } | undefined;
 }
 interface HostServices {
 	sessions: SessionsCompat;
 	sessionPersistence: PersistenceCompat;
 	sessionProjectionCache: CacheCompat;
+	sessionData?: SessionDataCompat;
 	spillStore: { root?: string };
 	typert: { register(value: TypertContribution): unknown };
 }

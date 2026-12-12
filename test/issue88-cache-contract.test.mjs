@@ -13,6 +13,10 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+// 0.3 代起官方移除了冷重建所需的折快照入口（coldSnapshot），这条契约只在仍提供该入口的宿主上成立。
+const COLD_REBUILD_SUPPORTED = typeof SessionProjectionCache.prototype.coldSnapshot === "function";
+const coldTest = (name, fn) => test(name, { skip: COLD_REBUILD_SUPPORTED ? false : "宿主已移除冷重建入口（0.3 代际）" }, fn);
+
 async function fixture() {
   const ctx = new Context();
   const records = new Map();
@@ -42,7 +46,7 @@ async function fixture() {
   return { cache, header, records, pending };
 }
 
-test("只有官方 durable 读回可见后才确认冷缓存保存成功", async () => {
+coldTest("只有官方 durable 读回可见后才确认冷缓存保存成功", async () => {
   const { confirmColdCacheWrite } = await import("../src/cache-rebuild.ts");
   const { cache, header, pending } = await fixture();
   const polled = deferred();
@@ -62,7 +66,7 @@ test("只有官方 durable 读回可见后才确认冷缓存保存成功", async
   assert.deepEqual(cache.cachedSnapshot(header), snapshot);
 });
 
-test("官方吞掉写入拒绝时确认路径仍失败，重试后才可成功", async () => {
+coldTest("官方吞掉写入拒绝时确认路径仍失败，重试后才可成功", async () => {
   const { confirmColdCacheWrite } = await import("../src/cache-rebuild.ts");
   const { cache, header, pending } = await fixture();
   const source = { meta: header, inheritedEventCount: 0, events: [] };
@@ -80,7 +84,7 @@ test("官方吞掉写入拒绝时确认路径仍失败，重试后才可成功",
   assert.deepEqual(cache.cachedSnapshot(header), snapshot);
 });
 
-test("超时不伪报保存成功，也不能声称取消尚在途的原生写入", async () => {
+coldTest("超时不伪报保存成功，也不能声称取消尚在途的原生写入", async () => {
   const { confirmColdCacheWrite } = await import("../src/cache-rebuild.ts");
   const { cache, header, pending } = await fixture();
   await assert.rejects(confirmColdCacheWrite(cache, { meta: header, inheritedEventCount: 0, events: [] }, {
@@ -90,4 +94,13 @@ test("超时不伪报保存成功，也不能声称取消尚在途的原生写�
   pending[0].resolve();
   await pending[0].completion;
   assert.equal(cache.cachedSnapshot(header).values.issue88, "synthetic", "超时之后原生写入仍可落盘，调用方必须持有删除/生命周期屏障");
+});
+
+test("宿主不再提供冷重建入口时，确认路径明确拒绝而不是伪报成功", { skip: COLD_REBUILD_SUPPORTED ? "宿主仍支持冷重建（0.2 代际）" : false }, async () => {
+  const { confirmColdCacheWrite } = await import("../src/cache-rebuild.ts");
+  const { cache, header } = await fixture();
+  await assert.rejects(
+    confirmColdCacheWrite(cache, { meta: header, inheritedEventCount: 0, events: [] }, { attempts: 1 }),
+    /no longer exposes the cold projection-cache fold API/,
+  );
 });

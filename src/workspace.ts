@@ -11,7 +11,7 @@ import { defineDomain } from "@deepseek-ai/dsh-storage-domain";
 import { lstat, readdir, readFile, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import zlib from "node:zlib";
-import { confirmColdCacheWrite } from "./cache-rebuild.js";
+import { confirmColdCacheWrite, readCachedStates, supportsColdCacheRebuild } from "./cache-rebuild.js";
 import { cacheIdentity, cacheRebuildInput, cacheRebuildInvocations } from "./cache-rebuild-contract.js";
 import type { CacheDiagnosis, CacheRebuildResult } from "./cache-rebuild-contract.js";
 import type { Header, HostContext, PersistenceCompat, SessionsCompat, WorkspaceConstructor } from "./host-compat.js";
@@ -336,7 +336,7 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 		let header: Header | undefined;
 		try { header = this.headers?.get(sessionId) ?? (await this.readSessionHeader(sessionId)); } catch { header = this.headers?.get(sessionId); }
 		const live = this.ctx.get("sessions")?.get(sessionId) as { title?: string } | undefined;
-		const cached = header ? (this.ctx.get("sessionProjectionCache")?.cachedSnapshot?.(header)?.values as Record<string, unknown> | undefined) : undefined;
+		const cached = header ? (readCachedStates(this.ctx, header)?.values as Record<string, unknown> | undefined) : undefined;
 		const headerTitle = (header as { title?: unknown } | undefined)?.title;
 		const title = (typeof live?.title === "string" && live.title.trim()) || (typeof cached?.title === "string" && cached.title.trim()) || (typeof headerTitle === "string" && headerTitle.trim()) || sessionId;
 		const updatedAt = typeof cached?.updatedAt === "number" || typeof cached?.updatedAt === "string" ? cached.updatedAt : undefined;
@@ -488,13 +488,16 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 	}
 
 	usableSessionListCache(header: Header) {
-		const snapshot = this.ctx.get("sessionProjectionCache")?.cachedSnapshot(header);
+		const snapshot = readCachedStates(this.ctx, header);
 		return snapshot !== undefined && Object.hasOwn(snapshot.values, "title");
 	}
 
 	/** 先做纯同步缓存过滤，再对极少数缺缓存的会话并发执行异步 waterfall。 */
 	async diagnoseSessionCaches(): Promise<CacheDiagnosis> {
 		if (!this.ctx.get("sessionProjectionCache")) throw new Error("Official session projection cache is unavailable");
+		// 0.3 代起官方移除了冷重建所需的折快照入口：缓存行只能由活着的 Session 写出，
+		// 无法在不打开会话的前提下补写，因此不再报告可重建项。
+		if (!supportsColdCacheRebuild(this.ctx)) return { count: 0, items: [] };
 		const headers = this.headers?.size ? Array.from(this.headers.values()) : await this.listStoredHeaders();
 		const sessions = this.ctx.get("sessions");
 		const missing = missingCacheSources.get(rawKey(this));
@@ -542,6 +545,8 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 	async rebuildSessionCaches(input: unknown): Promise<CacheRebuildResult> {
 		const { items } = cacheRebuildInput.parse(input);
 		const result: CacheRebuildResult = { rebuiltSessionIds: [], skippedSessionIds: [], failures: [] };
+		// 同上：没有冷重建入口时按“跳过”处理，避免把每个会话都记为失败。
+		if (!supportsColdCacheRebuild(this.ctx)) { result.skippedSessionIds.push(...items.map((item) => item.sessionId)); return result; }
 		for (const item of new Map(items.map((r) => [r.sessionId, r])).values()) {
 			await this.enqueueOperation(async () => {
 				let stage: "lookup" | "read" | "save" = "lookup";

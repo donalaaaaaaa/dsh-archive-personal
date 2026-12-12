@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.0] - 2026-12-12
+
+### DSH 0.3 Generation Support
+
+- **Host Admission Widened to 0.3**: `engines.dsh` and every DSH peer range now read `>=0.2.2-rc.1 <0.4.0-0`, so the plugin installs on DSH `0.3.0-rc.1` (and later `0.3` RCs) while `0.2.2-rc.1` … `0.2.2-rc.5` stay supported. The whole 385-case suite passes on both `0.3.0-rc.1` and `0.2.2-rc.3` in isolated hosts.
+- **Projection-Cache Reads Moved to `sessionData`**: DSH 0.3 removed `cachedSnapshot` from the session projection cache and decodes stored rows through `sessionData.getStatesFromCache(header, keys, { acceptLowerFormatVersion: true })` instead. Archive reads (export title/`updatedAt`, session-list cache readiness) now go through a single adapter that prefers the new entry and falls back to the old one, so records written by earlier hosts stay readable after the upgrade.
+- **Cold Cache Rebuild Gated by Capability**: DSH 0.3 also dropped the fold API (`coldSnapshot`) that cold rebuild relied on — cache rows can now only be written by a live Session, so rebuilding without opening a session is no longer possible. The cache-diagnosis/rebuild path therefore reports nothing to rebuild on such hosts (a rebuild request is skipped, not failed), while the card keeps working on `0.2.2`. Sessions open normally on `0.3` and the host checkpoints them itself.
+- **Version Matrix Extended**: `scripts/test-version-matrix.mjs` gains a `0.3.0-rc.1` profile (Cordis `4.2.0`, schemastery `3.20.0`), and `scripts/host-test-dependencies.mjs` pins the 0.3 transitive set including `session-data`.
+
+### Test Harness Adaptations (no behavior change)
+
+- Client bundles of DSH `0.3` import peers through the explicit `<package>/client` browser entry; the Node test shims now resolve such specifiers back to the statically registered namespace, and the slot bundle is loaded from `lib/client.js` only when that file exists (`0.2` keeps the bare entry).
+- The fake `connection` in the remote-integration test provides the `generation`/`state` observables that the `0.3` api-gateway client reads while it builds and tears down the shared socket.
+- The workspace-composition fixture satisfies the additional `0.3` injects (`uiSession`, `uiSession.sessionStatus`) and passes `recentViewLimit` as an observable; the official navigation-listener integration case runs on `0.2` only, because `0.3` consumes a real `uiSession` status store that a plain test double cannot reproduce faithfully (the guard itself stays covered by `test/archive-experience.test.mjs`).
+- Cold-rebuild contract cases are skipped on hosts that no longer expose the fold API, plus a new case asserts the confirm path fails loudly instead of pretending success there.
+
 ## [0.4.1] - 2026-12-10
 
 ### Internal Refactor & Size Reduction

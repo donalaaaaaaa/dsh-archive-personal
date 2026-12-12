@@ -58,6 +58,8 @@ function materialize(id) {
 	const require = (spec) => {
 		if (Object.hasOwn(statics, spec)) return statics[spec];
 		const stripped = spec.endsWith("/client") ? spec.slice(0, -7) : spec;
+		// 0.3 起宿主客户端包的浏览器入口显式写作 `<包名>/client`，静态表仍按包名登记。
+		if (stripped !== id && Object.hasOwn(statics, stripped)) return statics[stripped];
 		if (stripped !== id && factories.has(stripped)) return materialize(stripped);
 		throw new Error(`smoke require miss: ${spec}`);
 	};
@@ -75,6 +77,10 @@ const contribution = archiveManager.__test.ARCHIVE_MANAGER_REMOTE;
 const calls = [];
 const root = new Context();
 root.provide("connection", {
+	// 0.3 起的 api-gateway 客户端在构造共享 socket 时即读取 connection.generation，
+	// 并在 socket 丢失时再读一次；测试里的连接桩需提供最小可观测句柄。
+	generation: { getSnapshot: () => undefined, subscribe: () => () => {} },
+	state: { getSnapshot: () => undefined, subscribe: () => () => {} },
 	registerGenerationSource() {
 		return () => {};
 	},

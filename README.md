@@ -4,13 +4,13 @@
 
 ## 安装和切换
 
-安装包为 `local-dsh-archive-personal-0.4.1.tgz`，包含已编译的宿主和浏览器入口。宿主版本范围沿用上游的 DSH `0.2.2` 系列（`>=0.2.2-rc.1 <0.3.0-0`）。个人版与上游在同一工作区服务上注册归档操作。已装上游版时，请先在插件页停用 Archive Manager，切换后仅启用个人版。原会话沿用宿主归档标记，收藏沿用 `archive_manager_favorites`，入口偏好沿用 `DSH_HOME` 下的 `archive-manager/settings.json`。
+安装包为 `local-dsh-archive-personal-0.5.0.tgz`，包含已编译的宿主和浏览器入口。宿主版本范围为 `>=0.2.2-rc.1 <0.4.0-0`，即同时支持 DSH `0.2.2` 系列与 `0.3` 代际（含 `0.3.0-rc.1`）。从 `0.3` 起官方移除了冷缓存重建所需的折快照入口，因此「缓存重建」卡片只在 `0.2.2` 宿主上提供；`0.3` 上会话在打开时会由宿主自行补齐缓存，其余功能不受影响。个人版与上游在同一工作区服务上注册归档操作。已装上游版时，请先在插件页停用 Archive Manager，切换后仅启用个人版。原会话沿用宿主归档标记，收藏沿用 `archive_manager_favorites`，入口偏好沿用 `DSH_HOME` 下的 `archive-manager/settings.json`。
 
 Windows 桌面版在安装包所在目录执行以下命令。如果使用 Web，请把 `desktop` 改为 `web`。重新打开 DSH 后可在插件列表查看「个人归档」。
 
 ```powershell
 $dshCli = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-$archivePackage = (Resolve-Path '.\local-dsh-archive-personal-0.4.1.tgz').Path
+$archivePackage = (Resolve-Path '.\local-dsh-archive-personal-0.5.0.tgz').Path
 & $dshCli plugin --profile desktop add $archivePackage
 ```
 

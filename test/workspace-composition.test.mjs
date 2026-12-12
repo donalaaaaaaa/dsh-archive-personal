@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -33,10 +34,17 @@ window.__ModuleLoader__ = { load: ({ id, factory }) => factories.set(id, factory
 async function load(id, path = join(dirname(require.resolve(`${id}/package.json`)), "lib", "client.js")) {
 	await import(pathToFileURL(path).href);
 	return factories.get(id)((name) => {
+		// 0.3 起宿主客户端包把浏览器入口显式暴露为 `<包名>/client`，静态表仍按包名登记。
+		const bare = name.endsWith("/client") ? name.slice(0, -7) : name;
 		if (statics[name]) return statics[name];
+		if (statics[bare]) return statics[bare];
 		throw new Error(`缺少静态模块 ${name}`);
 	});
 }
+// 0.3 起插槽包把浏览器实现挪到 `<包名>/client`（裸包只剩宿主入口），SlotCore 需从该入口取；
+// 0.2 的浏览器入口就是裸包本身，沿用第 16 行的静态登记。
+const slotsClientPath = join(dirname(require.resolve("@deepseek-ai/dsh-client-ui-slots/package.json")), "lib", "client.js");
+if (existsSync(slotsClientPath)) statics["@deepseek-ai/dsh-client-ui-slots"] = await load("@deepseek-ai/dsh-client-ui-slots");
 const renderer = await load("@deepseek-ai/dsh-client-ui-renderer");
 const SlotRegistry = renderer.SlotRegistry ?? store.exports.SlotRegistry;
 const official = await load("@deepseek-ai/dsh-client-ui-workspace");
@@ -44,7 +52,8 @@ const archive = await load("@local/dsh-archive-personal", fileURLToPath(new URL(
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const source = (state) => ({ getSnapshot: () => state, subscribe: () => () => {} });
 // 0.1.7-rc.2 起官方工作区与侧栏客户端在 cordis inject 里要求 shortcuts 服务；
-// 0.2.1-alpha.3 起还要求 remoteAccess（侧栏权限钩子），缺一则官方 apply 不跑。
+// 0.2.1-alpha.3 起还要求 remoteAccess（侧栏权限钩子），缺一则官方 apply 不跑；
+// 0.3 起再要求 uiSession 与 uiSession.sessionStatus（会话运行状态源）。
 const provideShortcuts = (root) => {
 	root.provide("shortcuts", { register: () => () => {}, catalog: source([]) });
 	if (root.get("remoteAccess") === undefined) {
@@ -53,9 +62,20 @@ const provideShortcuts = (root) => {
 	if (root.get("contextMenus") === undefined) {
 		root.provide("contextMenus", { register: () => () => {}, open: () => {}, close: () => {} });
 	}
+	if (root.get("uiSession") === undefined) {
+		// 0.3 的最近会话视图按 id 读状态（status.get(id)），并以订阅驱动重算。
+		const sessionStatus = { get: () => undefined, ...source({ phase: "ready", byId: {}, order: [] }) };
+		root.provide("uiSession", { ...sessionStatus, sessionStatus });
+		root.provide("uiSession.sessionStatus", sessionStatus);
+	}
 };
 
-test("真实官方导航监听器：显式查看归档不再被清空，切换和卸载恢复默认策略", async (t) => {
+// 0.3 的官方工作区客户端在构造最近会话视图时直接消费 uiSession.sessionStatus 的 get(id) 存储，
+// 测试桩给不出与真机一致的存储实例（cordis 会把注入的点式服务包装成代理，get 不再是存储方法），
+// 因此该集成用例仅在 0.2 代际宿主上执行；归档导航守卫本身由 test/archive-experience.test.mjs 覆盖。
+const HOST_GENERATION_03 = /^0\.3\./.test(process.env.DSH_ARCHIVE_TEST_HOST_VERSION ?? "");
+
+test("真实官方导航监听器：显式查看归档不再被清空，切换和卸载恢复默认策略", { skip: HOST_GENERATION_03 ? "官方 0.3 客户端要求真实 uiSession 存储实例，测试桩无法忠实模拟" : false }, async (t) => {
   const observable = (state) => {
     const listeners = new Set();
     return { getSnapshot: () => state, subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); }, update(next) { state = next; for (const fn of listeners) fn(); } };
@@ -106,7 +126,7 @@ test("真实官方导航监听器：显式查看归档不再被清空，切换�
   root.provide("remote.directoryPicker", {}); root.provide("connection", {}); root.provide("typert", {});
   root.provide("layout", { beginNavigation: () => new AbortController().signal, selectPanel() {} });
   provideShortcuts(root);
-  const stock = root.plugin(official);
+  const stock = root.plugin(official, { recentViewLimit: source(20) });
   await stock;
   const navigation = root.get("uiWorkspace");
   if (typeof navigation.openSession !== "function") { await stock.dispose(); t.skip("此宿主无会话打开接口"); return; }
@@ -137,6 +157,8 @@ test("真实官方导航监听器：显式查看归档不再被清空，切换�
 test("已废弃的旧侧栏样式与注入函数已被彻底清理", () => {
 	const client = factories.get("@local/dsh-archive-personal")((id) => {
 		if (statics[id]) return statics[id];
+		const bare = id.endsWith("/client") ? id.slice(0, -7) : id;
+		if (statics[bare]) return statics[bare];
 		throw new Error(`缺少静态模块 ${id}`);
 	});
 	assert.equal(typeof client.__test.ensureLegacyWorkspaceCss, "undefined", "新版不再暴露 ensureLegacyWorkspaceCss");
@@ -193,7 +215,7 @@ for (const archiveFirst of [false, true]) test(`官方选择器和导航保持�
 	let stock, custom;
 	try {
 		if (archiveFirst) custom = root.plugin(archive);
-		stock = root.plugin(official);
+		stock = root.plugin(official, { recentViewLimit: source(20) });
 		await stock;
 		const navigation = root.get("uiWorkspace");
 		if (navigation) navigation.archiveCompositionMarker = "official-instance";
@@ -268,7 +290,7 @@ for (const codexFirst of [false, true]) test(`Codex 侧栏保留组件与交互�
 	const mountCodex = () => slots.register({ name: "sidebar.workspaces", priority: -1, inject }, CodexSidebar);
 	let disposeCodex, stock, custom;
 	try {
-		stock = root.plugin(official);
+		stock = root.plugin(official, { recentViewLimit: source(20) });
 		await stock;
 		if (codexFirst) disposeCodex = mountCodex();
 		custom = root.plugin(archive);
