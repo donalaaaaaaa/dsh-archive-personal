@@ -31,10 +31,7 @@ jobs:
     outputs:
       run_tests: ${{ steps.scope.outputs.run_tests }}
     steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      # 变更范围通过 Compare API 判断，不依赖本地克隆，避免强推后基线提交不可达导致失败。
       - id: scope
         uses: actions/github-script@v8
         with:
@@ -44,18 +41,46 @@ jobs:
               core.setOutput('run_tests', 'true');
               return;
             }
-            const base = context.eventName === 'pull_request'
-              ? context.payload.pull_request.base.sha : context.payload.before;
-            if (!base || /^0+$/.test(base) || context.ref.startsWith('refs/tags/')) {
+
+            const fullRun = (reason) => {
+              core.info(`执行完整检查：${reason}`);
               core.setOutput('run_tests', 'true');
-              return;
+            };
+
+            const isPullRequest = context.eventName === 'pull_request';
+            const base = isPullRequest
+              ? context.payload.pull_request.base.sha
+              : context.payload.before;
+            const head = isPullRequest
+              ? context.payload.pull_request.head.sha
+              : (context.payload.after || context.sha);
+
+            if (!base || /^0+$/.test(base) || context.ref.startsWith('refs/tags/')) {
+              return fullRun('新分支推送、标签推送或缺少基线提交');
             }
-            const { execFileSync } = require('node:child_process');
-            const files = execFileSync('git', ['diff', '--no-renames', '--name-only', '-z', base, 'HEAD'], { encoding: 'utf8' }).split('\0').filter(Boolean);
+
+            let files;
+            try {
+              const res = await github.rest.repos.compareCommits({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                base,
+                head,
+              });
+              files = (res.data.files || []).map((file) => file.filename);
+            } catch (error) {
+              // 基线提交已被强推或改写历史抹掉时，Compare API 会返回 404；此时宁可跑完整检查。
+              return fullRun(`无法比较 ${base.slice(0, 7)}..${head.slice(0, 7)}（${error.status || error.message}）`);
+            }
+
+            if (files.length >= 300) {
+              return fullRun('变更文件数达到比较接口上限，单靠文件名无法判断');
+            }
+
             const presentation = /^(?:README(?:\.[^/]+)?\.md|CHANGELOG(?:\.[^/]+)?\.md|docs\/.*|assets\/(?:branding|screenshots)\/.*)$/;
             const run = files.some(file => !presentation.test(file));
             core.setOutput('run_tests', String(run));
-            core.info(run ? '执行完整检查' : '仅说明或展示图片变更，跳过完整测试');
+            core.info(run ? `执行完整检查：变更 ${files.length} 个文件` : `仅说明或展示图片变更（${files.length} 个文件），跳过完整测试`);
 
   test:
     needs: changes
