@@ -120,8 +120,14 @@ function getColdConversationCache(instance: object): ColdConversationIndex {
 	return cache;
 }
 
+function isJsonlBackend(persistence: PersistenceCompat) {
+	// 0.3 的 name 是 Cordis 服务名，其他后端也可能使用它。
+	return persistence.name === "session-persistence-jsonl" ||
+		(persistence.name === "sessionPersistence" && persistence.constructor.name === "JsonlSessionPersistence");
+}
+
 function jsonlSessionDirectory(persistence: PersistenceCompat, header: Header, location: { kind: string; path: string }) {
-	if (persistence.name !== "session-persistence-jsonl" || location.kind !== "jsonl") return;
+	if (!isJsonlBackend(persistence) || location.kind !== "jsonl") return;
 	const root = persistence.root ?? persistence.config?.root;
 	if (typeof root !== "string" || !isAbsolute(root) || !isAbsolute(location.path)) return;
 	if (!/^session(?:\.v[1-9][0-9]*)?\.jsonl(?:\.zstd)?$/.test(basename(location.path)) || typeof header.id !== "string" || !header.id) return;
@@ -289,7 +295,7 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 			} catch { fingerprint = undefined; }
 		}
 
-		let messages: TextMessage[] | null = locatedPath && persistence.name === "session-persistence-jsonl" ? await tryFastExtractFromDisk(locatedPath) : null;
+		let messages: TextMessage[] | null = locatedPath && isJsonlBackend(persistence) ? await tryFastExtractFromDisk(locatedPath) : null;
 		if (messages === null) messages = extractConversation((await this.readStoredProjectionSource(persistence, sessionId)).events);
 		const indexed = buildIndexedConversation(messages);
 		if (locatedPath && fingerprint) cache.set(sessionId, locatedPath, fingerprint, persistence.open, indexed);
@@ -725,7 +731,7 @@ var ArchiveWorkspaceRegistry = class extends (WorkspaceRegistry as unknown as Re
 					if (st.isSymbolicLink()) throw new Error(`refusing to delete through symbolic link "${p}"`);
 					if (!st.isDirectory()) throw new Error(`expected session storage directory "${p}"`);
 				}
-			} else if (persistence.name === "session-persistence-jsonl") {
+			} else if (isJsonlBackend(persistence)) {
 				this.ctx.logger.warn(`archive-manager: session "${sessionId}": JSONL directory ownership could not be verified; falling back to artifact-only deletion at "${location.path}" (parent directory retained)`);
 			}
 			const existed = await pathExists(target.path);

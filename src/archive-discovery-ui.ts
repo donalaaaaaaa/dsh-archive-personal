@@ -105,7 +105,11 @@ export function createDiscoveryTools(React: typeof ReactTypes, host: { Button?: 
 						},
 					};
 				});
-			}).catch((err) => { if (active) setState({ key: target, status: "error", paging: null, error: errorMessage(err) }); });
+			}).catch((err) => {
+				if (!active) return;
+				setState((prev) => ({ key: target, status: isSame ? "ready" : "error", paging: null,
+					value: isSame ? prev.value : undefined, error: errorMessage(err) }));
+			});
 			return () => { active = false; };
 		}, [target, available, call, revision]);
 
@@ -160,6 +164,7 @@ export function createDiscoveryTools(React: typeof ReactTypes, host: { Button?: 
 	}) {
 		const [mode, setMode] = React.useState<"raw" | "formatted" | null>(null);
 		const [matchIndex, setMatchIndex] = React.useState(0);
+		const [copyError, setCopyError] = React.useState("");
 		const [copiedSeq, setCopiedSeq] = React.useState<number | null>(null);
 		const scroller = React.useRef<HTMLDivElement>(null);
 		const copyTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -175,19 +180,42 @@ export function createDiscoveryTools(React: typeof ReactTypes, host: { Button?: 
 		}, [preview.value, query]);
 
 		const raw = mode === "raw" || (mode === null && totalMatches > 0);
-		React.useEffect(() => { setMatchIndex(0); }, [query, preview.value]);
-		React.useEffect(() => {
+		const pinned = React.useRef<{ element: HTMLElement; top: number; active: HTMLElement | null } | null>(null);
+		const activeHit = React.useRef<HTMLElement | null>(null);
+		// Capture a real message rather than scrollHeight: the earlier-page button can disappear.
+		const loadPage = (kind: "earlier" | "later", load: () => void) => {
 			const box = scroller.current;
-			if (!box || !raw || totalMatches <= 0) return;
-			const marks = typeof box.querySelectorAll === "function" ? Array.from(box.querySelectorAll("mark")) : [];
-			const idx = marks.length > 0 ? ((matchIndex % marks.length) + marks.length) % marks.length : 0;
-			marks.forEach((m, i) => i === idx ? m.setAttribute("data-active-match", "true") : m.removeAttribute("data-active-match"));
-			const hit = marks[idx] ?? box.querySelector?.("mark");
-			if (hit && typeof hit.getBoundingClientRect === "function") {
-				const offset = hit.getBoundingClientRect().top - box.getBoundingClientRect().top;
-				if (offset < 24 || offset > box.clientHeight * 0.75) box.scrollTop += offset - box.clientHeight * 0.35;
+			const element = box?.querySelector<HTMLElement>("article");
+			if (box && element && kind === "earlier") {
+				pinned.current = { element, top: element.getBoundingClientRect().top, active: activeHit.current };
 			}
-		}, [raw, query, preview.value, matchIndex, totalMatches]);
+			load();
+		};
+		const useBeforePaint = typeof document === "undefined" ? React.useEffect : React.useLayoutEffect ?? React.useEffect;
+		useBeforePaint(() => {
+			const box = scroller.current;
+			if (!box || preview.paging) return;
+			const pin = pinned.current;
+			pinned.current = null;
+			if (pin && box.contains(pin.element)) box.scrollTop += pin.element.getBoundingClientRect().top - pin.top;
+			if (!raw || !totalMatches) return;
+			const marks = box.querySelectorAll<HTMLElement>("mark");
+			const retained = pin?.active ? Array.from(marks).indexOf(pin.active) : -1;
+			const index = retained >= 0 ? retained : matchIndex % totalMatches;
+			if (index !== matchIndex) setMatchIndex(index);
+			const hit = marks[index];
+			if (!hit || hit === activeHit.current) return;
+			activeHit.current?.removeAttribute("data-active-match");
+			activeHit.current = hit;
+			hit.setAttribute("data-active-match", "true");
+			if (pin) return;
+			const toolbar = box.querySelector<HTMLElement>(".dsham_previewToolbar");
+			const inset = toolbar?.offsetHeight ?? 0;
+			const offset = hit.getBoundingClientRect().top - box.getBoundingClientRect().top;
+			if (offset < inset + 12 || offset > box.clientHeight - 32) {
+				box.scrollTop += offset - inset - (box.clientHeight - inset) * .35;
+			}
+		}, [raw, preview.paging, preview.value, matchIndex, totalMatches]);
 
 		if (preview.status === "loading") return h("p", { className: "dsham_previewStateText", role: "status" }, t("discovery.loading"));
 		if (preview.status === "error") return h("div", { className: "dsham_previewErrorBox" }, h("p", { role: "alert" }, preview.error), textButton(t("discovery.retry"), { onClick: preview.retry }));
@@ -200,13 +228,17 @@ export function createDiscoveryTools(React: typeof ReactTypes, host: { Button?: 
 		const stepMatch = (d: number) => { if (totalMatches > 0) setMatchIndex((c) => (((c + d) % totalMatches) + totalMatches) % totalMatches); };
 		const copyTurn = async (seq: number, text: string) => {
 			try {
+				setCopyError("");
 				await copySessionText(text); setCopiedSeq(seq);
 				if (copyTimer.current) clearTimeout(copyTimer.current);
 				copyTimer.current = setTimeout(() => setCopiedSeq((c) => (c === seq ? null : c)), 1600);
-			} catch (err) { void errorCode(err); }
+			} catch (err) {
+				const code = errorCode(err);
+				setCopyError(typeof code === "string" && code.startsWith("copy.") ? t(code) : errorMessage(err));
+			}
 		};
 		const pager = (kind: "earlier" | "later", onLoad?: () => void) => typeof onLoad === "function"
-			? h("div", { className: "dsham_previewPager" }, textButton(t(preview.paging === kind ? "discovery.loading" : (kind === "earlier" ? "discovery.loadEarlier" : "discovery.loadLater")), { disabled: Boolean(preview.paging), onClick: onLoad }), h("span", { className: "dsham_previewHint" }, t(`discovery.${kind}`)))
+			? h("div", { className: "dsham_previewPager" }, textButton(t(preview.paging === kind ? "discovery.loading" : (kind === "earlier" ? "discovery.loadEarlier" : "discovery.loadLater")), { disabled: Boolean(preview.paging), onClick: () => loadPage(kind, onLoad) }), h("span", { className: "dsham_previewHint" }, t(`discovery.${kind}`)))
 			: h("p", { className: "dsham_previewHint" }, t(`discovery.${kind}`));
 
 		return h("div", { className: "dsham_previewMessages", ref: scroller },
@@ -226,6 +258,8 @@ export function createDiscoveryTools(React: typeof ReactTypes, host: { Button?: 
 					MarkdownText ? h(host.SegmentedControl ?? "div", { id: "dsham-preview-mode", label: t("discovery.displayMode"), value: raw ? "raw" : "formatted", options: [{ value: "formatted", label: t("discovery.formatted") }, { value: "raw", label: t("discovery.raw") }], onChange: (m: string) => setMode(m === "raw" ? "raw" : "formatted") }) : null,
 				),
 			),
+			preview.error ? h("div", { className: "dsham_previewErrorBox", role: "alert" }, preview.error, textButton(t("discovery.retry"), { onClick: preview.retry })) : null,
+			copyError ? h("div", { className: "dsham_settingsError", role: "alert" }, copyError) : null,
 			value.hasEarlier ? pager("earlier", preview.loadEarlier) : null,
 			!value.messages.length ? h("p", { className: "dsham_previewStateText" }, t("discovery.empty")) : null,
 			value.messages.map((row) => h("article", { key: row.seq, className: "dsham_previewMessage", "data-role": row.role },
@@ -233,7 +267,7 @@ export function createDiscoveryTools(React: typeof ReactTypes, host: { Button?: 
 					h("span", { className: "dsham_previewAvatar", "aria-hidden": true }, t(row.role === "user" ? "discovery.you" : "discovery.ai")),
 					h("strong", null, t(`discovery.${row.role}`)),
 					h("span", { className: "dsham_previewSeq" }, `#${row.seq}`),
-					h("button", { type: "button", className: "dsham_msgCopyBtn", title: t(copiedSeq === row.seq ? "details.copied" : "discovery.copyMessage"), "aria-label": t(copiedSeq === row.seq ? "details.copied" : "discovery.copyMessage"), onClick: () => { void copyTurn(row.seq, row.text); } }, copiedSeq === row.seq ? `✓ ${t("details.copied")}` : t("discovery.copyMessage")),
+					h("button", { type: "button", className: "dsham_msgCopyBtn", "data-copied": copiedSeq === row.seq, title: t(copiedSeq === row.seq ? "details.copied" : "discovery.copyMessage"), "aria-label": t(copiedSeq === row.seq ? "details.copied" : "discovery.copyMessage"), onClick: () => { void copyTurn(row.seq, row.text); } }, copiedSeq === row.seq ? `✓ ${t("details.copied")}` : t("discovery.copyMessage")),
 				),
 				raw || !MarkdownText
 					? h("pre", { className: "dsham_previewRaw" }, h(HighlightedText, { text: row.text, precomputedRanges: rangesBySeq.get(row.seq) ?? [] }))

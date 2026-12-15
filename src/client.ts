@@ -666,7 +666,7 @@ export function startArchiveClient(require: HostRequire) {
 
 		sidebarController = setupSidebarEntry(ctx, {
 			callApi: callSettingsApi, ns: NS,
-			renderPanel: (ownerProps) => h(ArchivedSessionsSection, Object.assign({}, buildArchivedSectionProps(), ownerProps)),
+			renderPanel: (ownerProps) => h(ArchivedSessionsSection, Object.assign({}, buildArchivedSectionProps(), ownerProps, { fromSidebar: true })),
 			injectProps: () => buildArchivedSectionProps() as unknown as Record<string, unknown>,
 			onSidebarFavoriteStarModeChange: (mode) => { if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dsham-favorite-star-toggle", { detail: { mode, enabled: mode !== "none" } })); },
 			onSidebarFavoriteStarChange: (enabled) => { if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dsham-favorite-star-toggle", { detail: { enabled } })); },
@@ -677,9 +677,14 @@ export function startArchiveClient(require: HostRequire) {
 	}
 
 	async function apply(ctx: ClientContext) {
-		applyWorkspaceBrowser(ctx);
 		const remote = ctx.get("remote");
 		const disposeRemote = remote ? await remote.$mount(ARCHIVE_MANAGER_REMOTE) : () => {};
+		try {
+			applyWorkspaceBrowser(ctx);
+		} catch (error) {
+			await disposeRemote();
+			throw error;
+		}
 		return async () => { await disposeRemote(); };
 	}
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.0] - 2026-12-15
+
+- Support DSH `0.3.0-rc.2` session services, cached `states` and the JSONL backend identity. The isolated matrix covers `0.2.2-rc.1` through `rc.5` and both `0.3.0` release candidates.
+- The settings and sidebar panels now adapt to their available width, with one-click search clearing and sticky selection actions. Tabs, filters, stars and previews respect reduced motion.
+- Preserve the reading position and active match when loading earlier messages. Keep loaded content available on paging failure and allow retries. Scope search focus to the active panel.
+
 ## [0.5.0] - 2026-12-12
 
 ### DSH 0.3 Generation Support

@@ -22,7 +22,8 @@ async function waitFor(predicate, describe, budgetMs = 5000) {
 	}
 }
 const { Context, Service } = await import("@deepseek-ai/cordis");
-const { SessionStore } = await import("@deepseek-ai/dsh-session");
+const { createStore, prepareSession } = await import("../helpers/session-host.mjs");
+const { readCachedStates } = await import("../../lib/cache-rebuild.js");
 const { SessionProjectionRegistry } = await import("@deepseek-ai/dsh-session-projection");
 const { titleProjectionDefinition } = await import("@deepseek-ai/dsh-session-title");
 const { DomainFacility } = await import("@deepseek-ai/dsh-storage-domain");
@@ -37,7 +38,7 @@ for (const hasTitle of [true, false]) {
 		ctx.provide("storage", { backend: { get: () => backend } });
 		const domains = new DomainFacility(ctx, { backend: "json" });
 		ctx.provide("storageDomain", domains);
-		const sessions = new SessionStore(ctx);
+		const sessions = createStore(ctx);
 		const projections = new SessionProjectionRegistry(ctx);
 		projections.register(titleProjectionDefinition);
 		t.after(async () => {
@@ -58,18 +59,20 @@ for (const hasTitle of [true, false]) {
 		await cache[Service.init]();
 		const id = "native-rebuild";
 		const header = { id, version: 4, createdAt: 42, isSeeded: false };
-		assert.equal(cache.cachedSnapshot(header), undefined);
+		assert.equal(readCachedStates(ctx, header), undefined);
 		const events = hasTitle ? [{ type: "session/title", seq: 0, time: 43, data: {
 			title: "会话日志中的标题", messageSeqs: [], source: { kind: "user" },
 		} }] : [];
-		const session = sessions.create(id, { seed: events, meta: header, inheritedEventCount: 0 });
+		const session = prepareSession(ctx, id, { seed: events, meta: header, inheritedEventCount: 0 });
+		sessions.enter(session);
+		sessions.announce(session);
 		const expected = hasTitle ? "会话日志中的标题" : null;
 		assert.equal(projections.snapshot(session).values.title, expected);
 		// session/created 触发官方异步落盘；等待该原生路径，不主动调用 cache.put/write。
 		// 等宿主自己的异步路径完成：指数退避 + 总预算，超时把实际观测值带出来，避免只报「没等到」。
 		await waitFor(
-			() => cache.cachedSnapshot(header)?.values.title === expected,
-			() => `官方会话创建事件未重建缓存，实际快照: ${JSON.stringify(cache.cachedSnapshot(header))}`
+			() => readCachedStates(ctx, header)?.values.title === expected,
+			() => `官方会话创建事件未重建缓存，实际快照: ${JSON.stringify(readCachedStates(ctx, header))}`
 		);
 		const officialFile = join(root, projectionCacheDomainSpec.name, "sessions", `${id}.json`);
 		let document;

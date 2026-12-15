@@ -10,7 +10,7 @@ import { assertIsolatedHost } from "../helpers/isolated-host.mjs";
 assertIsolatedHost();
 // 先核对版本和实际解析路径，再加载宿主，避免旧版模块先抛出误导性接口错误。
 const { Context, Service } = await import("@deepseek-ai/cordis");
-const { SessionStore } = await import("@deepseek-ai/dsh-session");
+const { createStore, prepareSession } = await import("../helpers/session-host.mjs");
 const { SessionPersistence } = await import(
 	"@deepseek-ai/dsh-session-persistence"
 );
@@ -70,7 +70,7 @@ async function setup(t, compression = "none") {
 	const cwd = join(root, "project");
 	await mkdir(cwd);
 	const ctx = new Context();
-	const sessions = new SessionStore(ctx);
+	const sessions = createStore(ctx);
 	const persistence = await mountJsonlPersistence(ctx, {
 		root: join(root, "sessions"),
 		compression,
@@ -110,7 +110,7 @@ async function setup(t, compression = "none") {
 	await registry[Service.init]();
 	const query = new SessionQueryEngine(ctx);
 	async function create(id, extra = {}) {
-		const header = sessions.prepare(id, {
+		const header = prepareSession(ctx, id, {
 			meta: { cwd, createdAt: 1700000000000, ...extra },
 		}).header;
 		const handle = await persistence.create(header);
@@ -140,7 +140,7 @@ const activateSessionForAppend = (sessions, session) => {
 for (const compression of ["none", "zstd"]) {
 	test(`最新宿主实时会话落盘并释放写句柄后删除，重开存储不复活 (${compression})`, async (t) => {
 		const env = await setup(t, compression);
-		const session = env.sessions.prepare("live", {
+		const session = prepareSession(env.ctx, "live", {
 			meta: { cwd: env.cwd, createdAt: 1700000000000 },
 		});
 		const writer = await env.persistence.create(session.header);
@@ -198,7 +198,7 @@ for (const compression of ["none", "zstd"]) {
 		assert.equal(await env.persistence.stat(session.id), void 0);
 		assert.deepEqual(await env.query.listSessions(), []);
 		const fresh = new Context();
-		new SessionStore(fresh);
+		createStore(fresh);
 		const reopened = await mountJsonlPersistence(fresh, {
 			root: join(env.root, "sessions"),
 			compression,
@@ -277,13 +277,13 @@ for (const { previousCache, seeded } of ["缺失", "无版本", "旧代际"].fla
 )) {
 	test(`归档元数据不读取真实正文或补写缓存（缓存：${previousCache}，播种：${seeded}）`, async (t) => {
 		const env = await setup(t);
-		const parent = env.sessions.prepare("projection-parent", {
+		const parent = prepareSession(env.ctx, "projection-parent", {
 			meta: { cwd: env.cwd },
 		});
 		const detachParent = activateSessionForAppend(env.sessions, parent);
 		const seed = [parent.append("session/title", { title: "父会话继承标题", messageSeqs: [], source: { kind: "user" } })];
 		detachParent();
-		const session = env.sessions.prepare(
+		const session = prepareSession(env.ctx,
 			"projection-repair",
 			seeded
 				? {

@@ -70,7 +70,7 @@ const DISCOVERY_BI: BiTable = {
 	"discovery.user": ["用户", "User"],
 	"discovery.assistant": ["助手", "Assistant"],
 	"discovery.openFull": ["打开完整会话", "Open full conversation"],
-	"discovery.searchPlaceholder": ["搜索标题或正文（支持空格多词组合，按 / 聚焦）", "Search titles or content (multi-word supported, / to focus)"],
+	"discovery.searchPlaceholder": ["搜索会话标题或正文", "Search titles or messages"],
 };
 
 const ORGANIZER_BI: BiTable = {
@@ -182,7 +182,9 @@ const CORE_BI: BiTable = {
 	"archives.projectFilter": ["按项目筛选", "Filter by project"],
 	"archives.allProjects": ["所有项目", "All projects"],
 	"organizer.allChats": ["全部聊天", "All chats"],
-	"archives.sessionCount": ["{n} 个聊天", "{n} chats"],
+	"archives.sessionCount": ["{n} 条会话", "{n} chats"],
+	"archives.results": ["共 {n} 条", "{n} results"],
+	"discovery.clearSearch": ["清空搜索", "Clear search"],
 	"archives.selectAllFiltered": ["全选当前筛选结果", "Select all results"],
 	"archives.selectSession": ["选择会话“{name}”", "Select chat {name}"],
 	"archives.restoreSelected": ["恢复所选", "Restore selected"],

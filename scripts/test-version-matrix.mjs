@@ -8,14 +8,15 @@ import { hostTestOverrides } from "./host-test-dependencies.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-// 支持范围：0.2.2 全系列全部 RC（0.2.2-rc.1 ～ 0.2.2-rc.5）与 0.3.0-rc.1。
+// 支持范围：0.2.2 全系列全部 RC（0.2.2-rc.1 ～ 0.2.2-rc.5）与 0.3.0-rc.1 ～ 0.3.0-rc.2。
 const profiles = [
-	{ version: "0.2.2-rc.1", cordis: "4.1.0", schemastery: "3.19.0", latest: true },
-	{ version: "0.2.2-rc.2", cordis: "4.1.0", schemastery: "3.19.0", latest: true },
-	{ version: "0.2.2-rc.3", cordis: "4.1.0", schemastery: "3.19.0", latest: true },
-	{ version: "0.2.2-rc.4", cordis: "4.1.0", schemastery: "3.19.0", latest: true },
-	{ version: "0.2.2-rc.5", cordis: "4.1.0", schemastery: "3.19.0", latest: true },
-	{ version: "0.3.0-rc.1", cordis: "4.2.0", schemastery: "3.20.0", latest: true },
+	{ version: "0.2.2-rc.1", cordis: "4.1.0", schemastery: "3.19.0" },
+	{ version: "0.2.2-rc.2", cordis: "4.1.0", schemastery: "3.19.0" },
+	{ version: "0.2.2-rc.3", cordis: "4.1.0", schemastery: "3.19.0" },
+	{ version: "0.2.2-rc.4", cordis: "4.1.0", schemastery: "3.19.0" },
+	{ version: "0.2.2-rc.5", cordis: "4.1.0", schemastery: "3.19.0" },
+	{ version: "0.3.0-rc.1", cordis: "4.2.0", schemastery: "3.20.0" },
+	{ version: "0.3.0-rc.2", cordis: "4.2.0", schemastery: "3.20.0" },
 ];
 const cordisPlugins = {
 	"4.1.0": {
@@ -52,7 +53,8 @@ if (manifest.devDependencies["@deepseek-ai/dsh-session"] !== "0.2.2-rc.3") {
 	throw new Error(`开发依赖基线必须钉为 0.2.2-rc.3，实际 ${manifest.devDependencies["@deepseek-ai/dsh-session"]}`);
 }
 const failures = [];
-for (const profile of profiles) {
+const selected = process.argv.includes("--latest") ? profiles.slice(-1) : profiles;
+for (const profile of selected) {
 	const isolated = await mkdtemp(join(tmpdir(), "dsh-am-matrix-"));
 	console.log(`\nDSH ${profile.version} / Cordis ${profile.cordis}：安装隔离依赖并执行全量回归`);
 	try {
@@ -65,9 +67,12 @@ for (const profile of profiles) {
 		dependencies["@deepseek-ai/schemastery"] = profile.schemastery;
 		Object.assign(dependencies, cordisPlugins[profile.cordis]);
 		for (const name of ["api-session-controller", "session-persistence-jsonl", "session-query", "session-title", "storage-json"]) dependencies[`@deepseek-ai/dsh-${name}`] = profile.version;
+		if (profile.version.startsWith("0.3.")) {
+			for (const name of ["session-store", "session-data", "session-data-persisted"]) dependencies[`@deepseek-ai/dsh-${name}`] = profile.version;
+		}
 		await writeFile(join(isolated, "package.json"), JSON.stringify({ private: true, type: "module", dependencies, overrides: hostTestOverrides(profile.version) }), "utf8");
 		await run(npm, [...npmPrefix, "install", "--ignore-scripts", "--no-audit", "--no-fund"], isolated);
-		if (profile.latest && process.platform !== "win32") await run(npm, [...npmPrefix, "rebuild", "fs-ext"], isolated);
+		if (process.platform !== "win32") await run(npm, [...npmPrefix, "rebuild", "fs-ext"], isolated);
 		for (const [name, version] of Object.entries(dependencies)) {
 			if (!name.startsWith("@deepseek-ai/")) continue;
 			const installed = JSON.parse(await readFile(join(isolated, "node_modules", name, "package.json"), "utf8"));
@@ -90,4 +95,4 @@ for (const profile of profiles) {
 	}
 }
 if (failures.length > 0) throw new Error(`版本矩阵未通过：${failures.join(", ")}`);
-console.log("全部新旧宿主版本矩阵通过。");
+console.log(`已通过 ${selected.length} 个隔离宿主版本的回归。`);

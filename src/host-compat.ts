@@ -46,8 +46,8 @@ interface CacheCompat {
 	requireTable(): Pick<KvTable<string, CheckpointRecord>, "delete">;
 }
 /** 0.3 代起，投影缓存快照的解码移动到 sessionData 上执行。 */
-interface SessionDataCompat {
-	getStatesFromCache?(header: Header, keys?: readonly string[], options?: { acceptLowerFormatVersion?: boolean }): { asOfSeq: number; values: object } | undefined;
+export interface SessionDataCompat {
+	getStatesFromCache?(header: Header, keys?: readonly string[], options?: { acceptLowerFormatVersion?: boolean }): { asOfSeq: number; states: object } | undefined;
 }
 interface HostServices {
 	sessions: SessionsCompat;

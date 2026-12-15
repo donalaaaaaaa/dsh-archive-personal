@@ -30,7 +30,7 @@ test("归档设置页保留筛选并移除重复的全量操作入口", async ()
   assert.match(panel, /dsham_settingsToolbar/);
   assert.match(panel, /contentEnabled \? "discovery\.searchPlaceholder"/);
   assert.match(panel, /"dsham_settingsFilter"/);
-  assert.match(panel, /id="dsham-sort-filter"/);
+  assert.match(panel, /id=\{`\$\{prefix\}-sort-filter`\}/);
   assert.match(panel, /value: "updated", label: t\("archives\.sortUpdated"\)/);
   assert.match(panel, /value: "created", label: t\("archives\.sortCreated"\)/);
   assert.match(panel, /value: "alphabetical", label: t\("archives\.sortAlphabetical"\)/);
@@ -40,7 +40,7 @@ test("归档设置页保留筛选并移除重复的全量操作入口", async ()
 test("面板标题保持紧凑，上游项目出处可从插件文档查阅", async () => {
   const panel = await readSrc("archive-panel.tsx");
   const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
-  const header = panel.slice(panel.indexOf('className="dsham_settingsHeader"'), panel.indexOf('id="dsham-archive-panel"'));
+  const header = panel.slice(panel.indexOf('className="dsham_settingsHeader"'), panel.indexOf('role="tabpanel"'));
   assert.match(header, /<h2>\{t\("archives\.title"\)\}<\/h2>/);
   assert.match(header, /SegmentedTabs/);
   assert.doesNotMatch(header, /window\.open|archives\.description|dsham_settingsHeaderCard/);

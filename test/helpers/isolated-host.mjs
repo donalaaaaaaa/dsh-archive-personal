@@ -11,7 +11,8 @@ export function assertIsolatedHost() {
 	const root = fileURLToPath(new URL("../../", import.meta.url));
 	const modulesRoot = realpathSync(resolve(root, "node_modules"));
 	const require = createRequire(import.meta.url);
-	for (const name of ["session", "session-persistence", "session-persistence-jsonl", "session-query", "session-projection", "session-projection-cache", "workspace"]) {
+	for (const name of ["session", "session-persistence", "session-persistence-jsonl", "session-query", "session-projection", "session-projection-cache", "workspace",
+		...(version.startsWith("0.3.") ? ["session-store", "session-data", "session-data-persisted"] : [])]) {
 		const specifier = `@deepseek-ai/dsh-${name}/package.json`;
 		let path;
 		let actual;

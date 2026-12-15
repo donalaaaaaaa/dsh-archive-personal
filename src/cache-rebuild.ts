@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import type { Header, SessionDataCompat } from "./host-compat.js";
 
 type CacheSnapshot = { asOfSeq: number; values: object };
 interface ColdCache<Meta, Events> {
@@ -18,10 +19,10 @@ export function readCachedStates(ctx: unknown, header: unknown): CacheSnapshot |
 	const get = (ctx as ServiceGetter | undefined)?.get;
 	if (typeof get !== "function") return undefined;
 	try {
-		const sessionData = (get.call(ctx, "sessionData") as { getStatesFromCache?: (h: unknown, keys?: readonly string[], options?: { acceptLowerFormatVersion?: boolean }) => CacheSnapshot | undefined } | undefined);
+		const sessionData = get.call(ctx, "sessionData") as SessionDataCompat | undefined;
 		if (typeof sessionData?.getStatesFromCache === "function") {
-			const snapshot = sessionData.getStatesFromCache(header, undefined, { acceptLowerFormatVersion: true });
-			if (snapshot !== undefined) return snapshot;
+			const snapshot = sessionData.getStatesFromCache(header as Header, ["title", "updatedAt"], { acceptLowerFormatVersion: true });
+			if (snapshot?.states) return { asOfSeq: snapshot.asOfSeq, values: snapshot.states };
 		}
 	} catch {}
 	try {

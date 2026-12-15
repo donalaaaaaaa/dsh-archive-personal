@@ -64,6 +64,8 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 	}) {
 		const anchor = react.useRef<HTMLSpanElement>(null);
 		const dialogRef = react.useRef<HTMLDialogElement>(null);
+		const returnId = react.useRef(returnSessionId);
+		if (open) returnId.current = returnSessionId;
 		const getContainer = react.useMemo(() => () => anchor.current?.closest<HTMLElement>(".dsham_settings") ?? document.body, []);
 		const [container, setContainer] = react.useState<HTMLElement | null>(null);
 		react.useEffect(() => { setContainer(open ? getContainer() : null); }, [open, getContainer]);
@@ -96,12 +98,13 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 			return () => {
 				dialog.close();
 				if (document.activeElement === document.body) {
-					const fallback = returnSessionId ? container?.querySelector<HTMLElement>(`.dsham_settingsRow[data-archive-session="${CSS.escape(returnSessionId)}"] .dsham_settingsTitleLink`) : null;
+					const id = returnId.current;
+					const fallback = id ? container?.querySelector<HTMLElement>(`.dsham_settingsRow[data-archive-session="${CSS.escape(id)}"] .dsham_settingsTitleLink`) : null;
 					const focus = trigger instanceof HTMLElement && trigger !== document.body && trigger.isConnected ? trigger : fallback;
 					focus?.focus({ preventScroll: true });
 				}
 			};
-		}, [open, container, returnSessionId]);
+		}, [open, container]);
 		const closeText = closeLabel || t("common.close");
 		const dialog = (
 			<dialog ref={dialogRef} className="dsham_modalRoot" aria-label={typeof title === "string" ? title : undefined} onCancel={(e) => { e.preventDefault(); onClose(); }}>
@@ -133,20 +136,20 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 				<ui.Menu open={open} onClose={() => setOpen(false)} onSelect={(v: string) => { if (!disabled) onChange(v); setOpen(false); }} selectedId={value} align="start" portal dense listClassName="dsham_selectDropdown" items={items as unknown as { id: string; label: ReactNode }[]} anchor={
 					<ui.Button variant="outline" size="sm" aria-haspopup="menu" aria-label={`${ariaLabel} · ${text}`} aria-expanded={open} disabled={disabled} title={text} className={"dsham_menuSelectBtn" + (open ? " is-open" : "")} onClick={() => { if (!disabled) setOpen((v) => !v); }}>
 						<span className="dsham_selectLabel">{text}</span>
-						<svg viewBox="0 0 16 16" width={12} height={12} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" style={{ marginLeft: 4, transition: "transform 150ms ease", transform: open ? "rotate(180deg)" : "none", flex: "none" }}><path d="m4 6 4 4 4-4" /></svg>
+						<svg viewBox="0 0 16 16" width={12} height={12} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="dsham_selectChevron"><path d="m4 6 4 4 4-4" /></svg>
 					</ui.Button>
 				} />
 			</div>
 		);
 	}
 
-	function ArchiveSelectionToolbar({ selectedCount, hiddenCount, allVisibleSelected, selectedVisibleCount, visibleCount, busy, t, onToggle, onClear, onRestore, onDelete, onArchive }: {
+	function ArchiveSelectionToolbar({ selectedCount, hiddenCount, allVisibleSelected, selectedVisibleCount, visibleCount, busy, t, onToggle, onClear, onRestore, onDelete, onArchive, children }: {
 		selectedCount: number; hiddenCount: number; allVisibleSelected: boolean; selectedVisibleCount: number; visibleCount: number;
-		busy: boolean; t: Translate; onToggle(value: boolean): void; onClear(): void; onRestore?: () => void; onDelete?: () => void; onArchive?: () => void;
+		children?: ReactNode; busy: boolean; t: Translate; onToggle(value: boolean): void; onClear(): void; onRestore?: () => void; onDelete?: () => void; onArchive?: () => void;
 	}) {
 		const hasSel = selectedCount > 0;
 		return (
-			<div className="dsham_settingsSelection">
+			<div className="dsham_settingsSelection" data-selecting={hasSel}>
 				<div className="dsham_settingsSelectionMain">
 					<div className="dsham_settingsSelectionSummary">
 						<label className="dsham_settingsSelectionToggle" title={t("archives.selectAllFiltered")}>
@@ -159,7 +162,10 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 						{onArchive
 							? sBtn({ disabled: busy, onClick: onArchive }, t("archives.archiveSelected"))
 							: <>{sBtn({ disabled: busy, "aria-label": t("archives.restoreSelected"), onClick: onRestore }, t("archives.restore"))}{sBtn({ disabled: busy, className: "dsham_btnDanger", "aria-label": t("archives.deleteSelected"), onClick: onDelete }, t("archives.deleteSelectionShort"))}</>}
-					</div> : null}
+					</div> : <div className="dsham_resultSummary">
+						<span>{t("archives.results", { n: visibleCount })}</span>
+						{children}
+					</div>}
 				</div>
 				{hiddenCount > 0 && <p className="dsham_settingsSelectionScope" role="status">{t("archives.selectionHiddenHint", { hidden: hiddenCount })}</p>}
 			</div>
@@ -199,7 +205,16 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 		} />;
 	}
 
-	function ArchivedSessionsSection(props: ArchiveProps) {
+	function ArchivedSessionsSection(props: ArchiveProps & { fromSidebar?: boolean }) {
+		const prefix = props.fromSidebar ? "dsham-main" : "dsham";
+		const panelRef = react.useRef<HTMLElement>(null);
+		react.useEffect(() => {
+			const panel = panelRef.current;
+			if (!panel || !panel.getClientRects().length || panel.contains(document.activeElement)) return;
+			const dialog = document.querySelector("dialog[open], [role=dialog][aria-modal=true]");
+			if (!dialog || dialog.contains(panel)) panel.focus({ preventScroll: true });
+		}, []);
+
 		const {
 			archiveSessions, archiveSession, sessionStore, workspaceStore, unarchiveSession, deleteSession,
 			unarchiveSessions, deleteArchivedSessions, archivedSessionMetadata, openConversation, focusSessionWorkspace,
@@ -559,6 +574,7 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 		const activeFilterCount = [favoritesOnly, project !== "all", dateActive, searchScope !== "content", sortBy !== "updated"].filter(Boolean).length;
 		const resetFilters = () => { setFavoritesOnly(false); setProject("all"); setDateFrom(""); setDateTo(""); setSearchScope("content"); setSortBy("updated"); };
 		const allFilteredCollapsed = filteredGroups.length > 0 && filteredGroups.every((g) => collapsedGroups.has(g.key));
+		const groupActionLabel = t(allFilteredCollapsed ? "archives.expandAll" : "archives.collapseAll");
 		const toggleAllGroups = () => setCollapsedGroups((prev) => { const next = new Set(prev); for (const g of filteredGroups) { if (allFilteredCollapsed) next.delete(g.key); else next.add(g.key); } return next; });
 
 		const sortOptions = react.useMemo(() => [
@@ -585,6 +601,7 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 
 		const renderRow = (session: ClientSession) => {
 			const title = displayTitle(session, t);
+			const updated = new Date(session.updatedAt);
 			const selected = selectedSet.has(session.id);
 			const favorited = favoriteSet.has(session.id);
 			const favLabel = t(favorited ? "organizer.unfavorite" : "organizer.favorite");
@@ -592,7 +609,7 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 			const m = contentMatches.get(session.id);
 			const hitCount = m?.hitCount ?? 0;
 			return (
-				<div key={session.id} className="dsham_settingsRow" data-archive-session={session.id} data-selected={selected}>
+				<div key={session.id} className="dsham_settingsRow" data-archive-session={session.id} data-selected={selected} aria-busy={unarchivingIds.has(session.id)}>
 					<label className="dsham_rowCheck" onMouseDown={(e) => { shiftSelectRef.current = Boolean(e?.shiftKey); }}>
 						<SelectionCheckbox checked={selected} disabled={busy} label={t("archives.selectSession", { name: title })} onChange={(e) => toggleSessionSelection(session.id, e.target.checked)} />
 					</label>
@@ -601,7 +618,7 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 							<HighlightedText text={title} query={query} allowTokenFallback />
 						</button>
 						<div className="dsham_settingsMeta">
-							{archiveTimeLabel(session.updatedAt, t)}
+							{Number.isFinite(updated.getTime()) && <time dateTime={updated.toISOString()}>{archiveTimeLabel(session.updatedAt, t)}</time>}
 							{hitCount > 0 ? <span className="dsham_hitBadge">{t("discovery.hitCount", { n: hitCount })}</span> : null}
 						</div>
 						{m?.snippet !== undefined ? (
@@ -630,10 +647,10 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 				<section key={group.key} className="dsham_settingsGroup">
 					<div className="dsham_settingsGroupHeading">
 						<h3 className="dsham_settingsGroupTitle">
-							<button type="button" className="dsham_groupToggle" aria-expanded={!collapsed} aria-controls={"dsham-group-" + encodeURIComponent(group.key)} onClick={() => setCollapsedGroups((prev) => { const next = new Set(prev); if (next.has(group.key)) next.delete(group.key); else next.add(group.key); return next; })}>
-								{collapsed ? <ui.IconChevronRightOutlineMedium /> : <ui.IconChevronDownOutlineMedium />}
+							<button type="button" className="dsham_groupToggle" aria-expanded={!collapsed} aria-controls={`${prefix}-group-${encodeURIComponent(group.key)}`} onClick={() => setCollapsedGroups((prev) => { const next = new Set(prev); if (next.has(group.key)) next.delete(group.key); else next.add(group.key); return next; })}>
+								<span className="dsham_groupArrow" aria-hidden="true"><ui.IconChevronRightOutlineMedium size={14} /></span>
 								{collapsed ? <ui.IconFolderCloseMedium /> : <ui.IconFolderOpenOutlineMedium />}
-								<span>{group.title}</span>
+								<span title={group.title}>{group.title}</span>
 							</button>
 						</h3>
 						<div className="dsham_settingsGroupMeta">
@@ -641,7 +658,7 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 							<ArchivedGroupActions group={group} busy={busy} t={t} onArchive={isArchived ? undefined : () => requestArchive(completeIds(), group)} onRestore={() => void onBatchUnarchive(target)} onDelete={() => requestDelete({ kind: "batch", target, title: group.title, count: isArchived ? deriveArchivedBatchIds(workspaceState.archivedSessionIds, workspaceState.items, target).length : completeIds().length })} />
 						</div>
 					</div>
-					<div className="dsham_settingsList" id={"dsham-group-" + encodeURIComponent(group.key)} hidden={collapsed || undefined}>{!collapsed && rows}</div>
+					<div className="dsham_settingsList" id={`${prefix}-group-${encodeURIComponent(group.key)}`} hidden={collapsed || undefined}>{!collapsed && rows}</div>
 				</section>
 			);
 		};
@@ -677,38 +694,48 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 		const deleteConfirmLabel = batchScope === "ungrouped" ? t("archives.deleteUngroupedConfirm") : batchScope === "workspace" ? t("archives.deleteProjectConfirm") : batchScope === "sessions" ? t("archives.deleteSelectedConfirm") : t("deleteSession.title");
 
 		return (
-			<section className="dsham_settings" aria-label={t("archives.title")} onKeyDown={(e) => {
+			<section ref={panelRef} className="dsham_settings" tabIndex={-1} aria-label={t("archives.title")} onKeyDown={(e) => {
 				if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true'], dialog[open]")) return;
 				if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-					const input = (e.currentTarget as HTMLElement | null)?.querySelector?.<HTMLInputElement>("#dsham-search-input");
+					const input = (e.currentTarget as HTMLElement | null)?.querySelector?.<HTMLInputElement>(`#${prefix}-search-input`);
 					if (input && !input.disabled) { e.preventDefault?.(); input.focus(); input.select?.(); }
 				}
 			}}>
 				<div className="dsham_settingsHeader">
-					<h2>{t("archives.title")}</h2>
+					<div className="dsham_archiveHeading">
+						<span className="dsham_archiveEmblem" aria-hidden="true"><ui.IconArchiveOutlineMedium size={22} /></span>
+						<h2>{t("archives.title")}</h2>
+					</div>
 					<div {...({ className: tabsLocked ? "dsham_archiveTabsLocked" : undefined, ...(tabsLocked ? { inert: "" } : {}) } as HTMLAttributes<HTMLDivElement>)}>
 						<ui.SegmentedTabs className="dsham_archiveTabs" label={t("archives.title")} value={isArchived ? "archived" : "unarchived"} onChange={(value: string) => {
-							if (tabsLocked) return;
+							if (tabsLocked || value === archiveTab) return;
 							const tab = value === "unarchived" ? "unarchived" : "archived";
 							preview.close(); setArchiveTab(tab); setSelectedSessionIds([]); setArchiveTarget(null); setArchiveGroup(null); setError(null); setNotice(null); setProject("all"); setQuery("");
 							if (tab !== "archived" && sortBy === "archived") setSortBy("updated");
 						}} items={[
-							{ value: "archived", id: "dsham-tab-archived", panelId: "dsham-archive-panel", label: <span className="dsham_tabLabel"><ui.IconArchiveOutlineMedium size={14} /><span>{t("archives.tab.archived")}</span>{isArchived && totalTabCount > 0 && <span className="dsham_tabCount">{totalTabCount}</span>}</span> },
-							{ value: "unarchived", id: "dsham-tab-unarchived", panelId: "dsham-archive-panel", label: <span className="dsham_tabLabel"><ui.IconFolderCloseMedium size={14} /><span>{t("archives.tab.unarchived")}</span>{!isArchived && totalTabCount > 0 && <span className="dsham_tabCount">{totalTabCount}</span>}</span> },
+							{ value: "archived", id: `${prefix}-tab-archived`, panelId: `${prefix}-archive-panel`, label: <span className="dsham_tabLabel"><ui.IconArchiveOutlineMedium size={14} /><span>{t("archives.tab.archived")}</span>{isArchived && totalTabCount > 0 && <span className="dsham_tabCount">{totalTabCount}</span>}</span> },
+							{ value: "unarchived", id: `${prefix}-tab-unarchived`, panelId: `${prefix}-archive-panel`, label: <span className="dsham_tabLabel"><ui.IconFolderCloseMedium size={14} /><span>{t("archives.tab.unarchived")}</span>{!isArchived && totalTabCount > 0 && <span className="dsham_tabCount">{totalTabCount}</span>}</span> },
 						]} />
 					</div>
 				</div>
-				<div id="dsham-archive-panel" role="region" aria-label={t(isArchived ? "archives.tab.archived" : "archives.tab.unarchived")}>
+				<div id={`${prefix}-archive-panel`} role="tabpanel" aria-labelledby={`${prefix}-tab-${archiveTab}`}>
 					<div className="dsham_settingsToolbar">
 						<div className="dsham_settingsSearch">
-							<div className="dsham_searchFieldWrap">
-								<ui.Input id="dsham-search-input" className="dsham_searchField" type="search" icon={<ui.IconSearchOutlineMedium size={16} />} autoComplete="off" spellCheck={false} maxLength={200} value={query} onChange={(e: { target: { value: string } }) => setQuery(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
-								{!query && <kbd className="dsham_searchKbd" aria-hidden="true">/</kbd>}
+							<div className="dsham_searchFieldWrap" data-searching={contentSearch.status === "loading"}>
+								<ui.Input id={`${prefix}-search-input`} className="dsham_searchField" type="search" icon={<ui.IconSearchOutlineMedium size={16} />} autoComplete="off" spellCheck={false} maxLength={200} value={query} onChange={(e: { target: { value: string } }) => setQuery(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
+								{query ? <button type="button" className="dsham_clearQuery" aria-label={t("discovery.clearSearch")} onClick={(event) => {
+									setQuery("");
+									event.currentTarget.parentElement?.querySelector("input")?.focus();
+								}}>×</button> : <kbd className="dsham_searchKbd" aria-hidden="true">/</kbd>}
 							</div>
 							<div className="dsham_toolbarQuickActions">
-								<ui.Button id="dsham-quick-favorites" variant="outline" size="sm" className={"dsham_quickPill" + (favoritesOnly ? " is-active" : "")} aria-pressed={favoritesOnly} aria-label={t("organizer.favoritesOnly")} title={t("organizer.favoritesOnly")} disabled={busy || favoriteBusy || !favoritesReady} onClick={() => setFavoritesOnly((v) => !v)}>{StarIcon(favoritesOnly, 14)}</ui.Button>
-								{filteredGroups.length > 1 && <ui.Button id="dsham-toggle-all-groups" variant="outline" size="sm" className="dsham_quickPill" aria-label={t(allFilteredCollapsed ? "archives.expandAll" : "archives.collapseAll")} title={t(allFilteredCollapsed ? "archives.expandAll" : "archives.collapseAll")} disabled={busy} onClick={toggleAllGroups}>{allFilteredCollapsed ? <ui.IconChevronRightOutlineMedium size={14} /> : <ui.IconChevronDownOutlineMedium size={14} />}</ui.Button>}
-								<ui.Button variant="outline" size="sm" className="dsham_filterToggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)}>{t("archives.filters")}{activeFilterCount > 0 && <span className="dsham_filterCount">{activeFilterCount}</span>}{filtersOpen ? <ui.IconChevronDownOutlineMedium size={12} /> : <ui.IconChevronRightOutlineMedium size={12} />}</ui.Button>
+								<ui.Button id={`${prefix}-quick-favorites`} variant="outline" size="sm" className={"dsham_quickPill" + (favoritesOnly ? " is-active" : "")} aria-pressed={favoritesOnly} aria-label={t("organizer.favoritesOnly")} title={t("organizer.favoritesOnly")} disabled={busy || favoriteBusy || !favoritesReady} onClick={() => setFavoritesOnly((v) => !v)}>{StarIcon(favoritesOnly, 16)}<span>{t("organizer.favoritesOnly")}</span></ui.Button>
+								<ui.Button variant="outline" size="sm" className="dsham_filterToggle" aria-controls={`${prefix}-filters`} aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)}>
+									<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+										<path d="M2 5h2m4 0h6M2 11h6m4 0h2" /><circle cx="6" cy="5" r="1.7" /><circle cx="10" cy="11" r="1.7" />
+									</svg>
+									{t("archives.filters")}{activeFilterCount > 0 && <span className="dsham_filterCount">{activeFilterCount}</span>}
+								</ui.Button>
 							</div>
 						</div>
 						{activeChips.length > 0 && !filtersOpen && (
@@ -717,15 +744,15 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 								{activeChips.length > 1 && <button type="button" className="dsham_activeChipReset" disabled={busy} onClick={resetFilters}>{t("discovery.clear")}</button>}
 							</div>
 						)}
-						<div className="dsham_filterPanel" hidden={!filtersOpen} role="group" aria-label={t("archives.filters")}>
+						<div className="dsham_filterPanel" id={`${prefix}-filters`} hidden={!filtersOpen} role="group" aria-label={t("archives.filters")}>
 							{filtersOpen && <>
-								<div className="dsham_filterField"><span className="dsham_fieldLabel" aria-hidden="true">{t("archives.projectFilter")}</span><ArchiveFilterSelect id="dsham-project-filter" aria-label={t("archives.projectFilter")} value={project} options={[{ value: "all", label: t("archives.allProjects") }, ...sortedGroups.map((g) => ({ value: g.key, label: g.title }))]} onChange={setProject} /></div>
+								<div className="dsham_filterField"><span className="dsham_fieldLabel" aria-hidden="true">{t("archives.projectFilter")}</span><ArchiveFilterSelect id={`${prefix}-project-filter`} aria-label={t("archives.projectFilter")} value={project} options={[{ value: "all", label: t("archives.allProjects") }, ...sortedGroups.map((g) => ({ value: g.key, label: g.title }))]} onChange={setProject} /></div>
 								<div className="dsham_filterField"><span className="dsham_fieldLabel" aria-hidden="true">{t("discovery.date")}</span><DiscoveryFilters t={t} from={dateFrom} to={dateTo} onFrom={setDateFrom} onTo={setDateTo} invalid={invalidDate} onClear={() => { setDateFrom(""); setDateTo(""); }} /></div>
-								<div className="dsham_filterField"><span className="dsham_fieldLabel" aria-hidden="true">{t("discovery.scope")}</span><ArchiveFilterSelect id="dsham-search-scope" aria-label={t("discovery.scope")} value={searchScope} options={[{ value: "content", label: t("discovery.titleAndContent") }, { value: "title", label: t("discovery.titleOnly") }]} onChange={setSearchScope} /></div>
-								<div className="dsham_filterField"><span className="dsham_fieldLabel" aria-hidden="true">{t("archives.sortLabel")}</span><ArchiveFilterSelect id="dsham-sort-filter" aria-label={t("archives.sortLabel")} value={sortBy} disabled={busy} options={sortOptions} onChange={setSortBy} /></div>
+								<div className="dsham_filterField"><span className="dsham_fieldLabel" aria-hidden="true">{t("discovery.scope")}</span><ArchiveFilterSelect id={`${prefix}-search-scope`} aria-label={t("discovery.scope")} value={searchScope} options={[{ value: "content", label: t("discovery.titleAndContent") }, { value: "title", label: t("discovery.titleOnly") }]} onChange={setSearchScope} /></div>
+								<div className="dsham_filterField"><span className="dsham_fieldLabel" aria-hidden="true">{t("archives.sortLabel")}</span><ArchiveFilterSelect id={`${prefix}-sort-filter`} aria-label={t("archives.sortLabel")} value={sortBy} disabled={busy} options={sortOptions} onChange={setSortBy} /></div>
 								<div className="dsham_filterActions">
-									<label className="dsham_favoriteFilter"><input id="dsham-favorite-filter" className="dsham_checkbox" type="checkbox" checked={favoritesOnly} disabled={busy || favoriteBusy || !favoritesReady} onChange={(e) => setFavoritesOnly(e.target.checked)} />{t("organizer.favoritesOnly")}</label>
-									{activeFilterCount > 0 && <ui.Button id="dsham-reset-filters" variant="ghost" size="sm" onClick={resetFilters} disabled={busy}>{t("discovery.clear")}</ui.Button>}
+									<label className="dsham_favoriteFilter"><input id={`${prefix}-favorite-filter`} className="dsham_checkbox" type="checkbox" checked={favoritesOnly} disabled={busy || favoriteBusy || !favoritesReady} onChange={(e) => setFavoritesOnly(e.target.checked)} />{t("organizer.favoritesOnly")}</label>
+									{activeFilterCount > 0 && <ui.Button id={`${prefix}-reset-filters`} variant="ghost" size="sm" onClick={resetFilters} disabled={busy}>{t("discovery.clear")}</ui.Button>}
 								</div>
 							</>}
 						</div>
@@ -735,11 +762,23 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 					{notice !== null && <div className="dsham_settingsStatus" role="status">{notice}</div>}
 					{renderOrganizer("feedback")}
 					{(visibleSessionIds.length > 0 || selectedSessionIds.length > 0) && (
-						<ArchiveSelectionToolbar selectedCount={selectedSessionIds.length} hiddenCount={selectedSessionIds.length - selectedVisibleCount} allVisibleSelected={allVisibleSelected} selectedVisibleCount={selectedVisibleCount} visibleCount={visibleSessionIds.length} busy={busy} t={t} onToggle={(checked) => setSelectedSessionIds((cur) => toggleArchivedSelection(cur, visibleSessionIds, checked))} onClear={() => setSelectedSessionIds([])} onArchive={isArchived ? undefined : () => requestArchive([...selectedSessionIds])} onRestore={async () => { if (!selectedSessionIds.length) return; const res = await onBatchUnarchive({ scope: "sessions", sessionIds: selectedSessionIds }); if (res) { const r = new Set(res.unarchivedSessionIds); setSelectedSessionIds((cur) => cur.filter((id) => !r.has(id))); } }} onDelete={() => requestDelete({ kind: "batch", target: { scope: "sessions", sessionIds: selectedSessionIds }, count: selectedSessionIds.length })} />
+						<ArchiveSelectionToolbar selectedCount={selectedSessionIds.length} hiddenCount={selectedSessionIds.length - selectedVisibleCount} allVisibleSelected={allVisibleSelected} selectedVisibleCount={selectedVisibleCount} visibleCount={visibleSessionIds.length} busy={busy} t={t} onToggle={(checked) => setSelectedSessionIds((cur) => toggleArchivedSelection(cur, visibleSessionIds, checked))} onClear={() => setSelectedSessionIds([])} onArchive={isArchived ? undefined : () => requestArchive([...selectedSessionIds])} onRestore={async () => { if (!selectedSessionIds.length) return; const res = await onBatchUnarchive({ scope: "sessions", sessionIds: selectedSessionIds }); if (res) { const r = new Set(res.unarchivedSessionIds); setSelectedSessionIds((cur) => cur.filter((id) => !r.has(id))); } }} onDelete={() => requestDelete({ kind: "batch", target: { scope: "sessions", sessionIds: selectedSessionIds }, count: selectedSessionIds.length })}>
+							{filteredGroups.length > 1 && (
+								<ui.Button id={`${prefix}-toggle-all-groups`} variant="ghost" size="sm" className="dsham_groupControl" disabled={busy} onClick={toggleAllGroups}>
+									{groupActionLabel}
+									{allFilteredCollapsed ? <ui.IconChevronRightOutlineMedium size={14} /> : <ui.IconChevronDownOutlineMedium size={14} />}
+								</ui.Button>
+							)}
+						</ArchiveSelectionToolbar>
 					)}
-					{groups.length === 0 ? <div className="dsham_settingsEmpty">{t(isArchived ? "archives.empty" : "archives.emptyUnarchived")}</div>
+					<div className="dsham_results" key={archiveTab} aria-busy={contentSearch.status === "loading"}>
+						{groups.length === 0 ? <div className="dsham_settingsEmpty">
+							<span className="dsham_emptyIcon" aria-hidden="true">{isArchived ? <ui.IconArchiveOutlineMedium size={28} /> : <ui.IconFolderOpenOutlineMedium size={28} />}</span>
+							<p className="dsham_emptyText">{t(isArchived ? "archives.empty" : "archives.emptyUnarchived")}</p>
+					</div>
 						: filteredGroups.length === 0 ? <div className="dsham_settingsEmpty">
 							{!(contentSearch.status === "loading" || contentSearch.status === "error" || contentSearch.failures.length) && <>
+								<span className="dsham_emptyIcon" aria-hidden="true"><ui.IconSearchOutlineMedium size={26} /></span>
 								<p className="dsham_emptyText">{t("archives.emptyFiltered")}</p>
 								{(activeFilterCount > 0 || Boolean(query.trim())) ? <div className="dsham_emptyActions">{sBtn({ disabled: busy, onClick: () => { setQuery(""); resetFilters(); } }, t("discovery.clear"))}</div> : null}
 							</>}
@@ -747,6 +786,7 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 							: windowed
 								? <WindowedArchiveGroups groups={filteredGroups} collapsed={collapsedGroups} renderGroup={renderGroup} renderRow={renderRow} viewState={viewState} previewId={preview.target?.session.id} hasSnippet={(id) => contentMatches.has(id)} scopeKey={JSON.stringify([archiveTab, project, sortBy, query, searchScope, favoritesOnly, dateFrom, dateTo])} />
 								: filteredGroups.map((g) => renderGroup(g, collapsedGroups.has(g.key) ? null : g.sessions.map(renderRow)))}
+					</div>
 					{renderOrganizer("tools")}
 					<SettingsModal width={900} className="dsham_modalWide" returnSessionId={preview.target?.session.id} t={t} open={preview.target !== null} onClose={preview.close} title={preview.target ? displayTitle(preview.target.session, t) : t("discovery.preview")} footer={
 						<div className="dsham_previewModalFooterBar">
@@ -762,7 +802,7 @@ export function createArchivePanel(react: typeof ReactNS, ui: UiPrimitives) {
 							</div>
 						</div>
 					}>
-						<PreviewContent preview={preview} t={t} MarkdownText={ui.MarkdownText} exportBusy={exportBusy} onCopyMarkdown={preview.target && copyMdCb ? () => copyMdCb(preview.target!.session.id) : undefined} onExportMarkdown={preview.target && exportMdCb ? () => exportMdCb(preview.target!.session.id) : undefined} />
+						<PreviewContent key={preview.target?.session.id} preview={preview} t={t} MarkdownText={ui.MarkdownText} exportBusy={exportBusy} onCopyMarkdown={preview.target && copyMdCb ? () => copyMdCb(preview.target!.session.id) : undefined} onExportMarkdown={preview.target && exportMdCb ? () => exportMdCb(preview.target!.session.id) : undefined} />
 					</SettingsModal>
 					<SettingsModal t={t} open={archiveTarget !== null} onClose={closeArchive} title={t("archives.archiveTitle", { n: archiveTarget?.length ?? 0 })} description={archiveGroup === null ? t("archives.archiveSelectedDesc") : t(archiveGroup.key === ARCHIVE_UNGROUPED_KEY ? "archives.archiveUngroupedDesc" : "archives.archiveProjectDesc", { name: archiveGroup.title, n: archiveTarget?.length ?? 0 })} footer={<>{mBtn({ disabled: busy, onClick: closeArchive }, t("cancel"))}{mBtn({ variant: "primary", disabled: busy || !archiveTarget?.length, onClick: () => performArchive(archiveTarget, idleRequest) }, t("archives.archiveSelected"))}</>}>
 						{organizeBatch ? <p>{t(idleRequest ? "organizer.idleConfirm" : "organizer.manualConfirm")}</p> : null}

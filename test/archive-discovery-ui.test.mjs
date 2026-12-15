@@ -57,6 +57,29 @@ test("预览切换与关闭会忽略迟到响应，错误可重试", async () =>
   env.dispose();
 });
 
+test("预览翻页失败保留已读消息，重试合并较早消息并去重", async () => {
+  const env = harness();
+  const requests = [];
+  const call = input => new Promise((resolve, reject) => requests.push({ input, resolve, reject }));
+  const render = () => env.render(() => env.tools.useArchivePreview(call, ["a"]));
+  try {
+    render().open({ id: "a" }); render(); await tick();
+    requests[0].resolve({ sessionId: "a", messages: [{ seq: 4 }], hasEarlier: true });
+    await tick(); render().loadEarlier(); render(); await tick();
+    requests[1].reject(new Error("暂时离线")); await tick();
+    const failed = render();
+    assert.equal(failed.status, "ready");
+    assert.equal(failed.error, "暂时离线");
+    assert.deepEqual(failed.value.messages, [{ seq: 4 }]);
+    failed.retry(); render(); await tick();
+    assert.equal(requests[2].input.beforeSeq, 4);
+    requests[2].resolve({ sessionId: "a", messages: [{ seq: 2 }, { seq: 4 }] });
+    await tick();
+    assert.deepEqual(render().value.messages, [{ seq: 2 }, { seq: 4 }]);
+    assert.equal(render().error, undefined);
+  } finally { env.dispose(); }
+});
+
 test("正文搜索切换后不发布旧命中，禁用后不继续请求", async () => {
   const env = harness(), requests = [];
   let query = "旧", enabled = true;

@@ -8,7 +8,7 @@ import { registerHooks } from 'node:module';
 import { assertIsolatedHost } from '../helpers/isolated-host.mjs';
 assertIsolatedHost();
 const { Context, Service } = await import('@deepseek-ai/cordis');
-const { SessionStore } = await import('@deepseek-ai/dsh-session');
+const { createStore, prepareSession } = await import('../helpers/session-host.mjs');
 const { DomainFacility } = await import('@deepseek-ai/dsh-storage-domain');
 const { JsonStorageBackend } = await import('@deepseek-ai/dsh-storage-json');
 const { SessionProjectionRegistry } = await import('@deepseek-ai/dsh-session-projection');
@@ -28,7 +28,7 @@ async function setup(t) {
   const backend = new JsonStorageBackend(join(root, 'storage'));
   ctx.provide('storage', { backend: { get: () => backend } });
   const domains = new DomainFacility(ctx, { backend: 'json' }); ctx.provide('storageDomain', domains);
-  const sessions = new SessionStore(ctx);
+  const sessions = createStore(ctx);
   const projections = new SessionProjectionRegistry(ctx); projections.register(titleProjectionDefinition);
   const cache = new SessionProjectionCache(ctx, { writeEveryEvents: 200, writeIntervalMs: 5000 }); await cache[Service.init]();
   let persistence;
@@ -38,7 +38,7 @@ async function setup(t) {
   const registry = new ArchiveWorkspaceRegistry(ctx); await registry[Service.init]();
   t.after(async () => { await domains.closeAll(); await backend.close(); await rm(root, { recursive: true, force: true }); });
   async function create(createdAt = 42, title) {
-    const prepared = sessions.prepare('issue88-cold', { meta: { createdAt } });
+    const prepared = prepareSession(ctx, 'issue88-cold', { meta: { createdAt } });
     const writer = await persistence.create(prepared.header);
     if (title) await writer.append([{ type: 'session/title', seq: 0, time: 43, data: { title, messageSeqs: [], source: { kind: 'user' } } }]);
     await writer.flush(); await writer.close();
@@ -48,7 +48,23 @@ async function setup(t) {
   return { root, ctx, backend, domains, sessions, projections, cache, persistence, registry, create };
 }
 
-test('Issue88: real cold service path persists official JSON and survives close/reopen without live sessions', async t => {
+const hasColdFold = typeof SessionProjectionCache.prototype.coldSnapshot === 'function';
+if (!hasColdFold) {
+  test('0.3: cold logs are skipped, stay searchable and do not acquire a cache or live session', async t => {
+    const f = await setup(t);
+    const header = await f.create(42, 'Cold session');
+    assert.deepEqual(await f.registry.diagnoseSessionCaches(), { count: 0, items: [] });
+    const result = await f.registry.rebuildSessionCaches({ items: [{ sessionId: header.id, identity: 'old' }] });
+    assert.deepEqual(result, { rebuiltSessionIds: [], skippedSessionIds: [header.id], failures: [] });
+    assert.deepEqual((await f.registry.previewArchivedSession({ sessionId: header.id })).messages, []);
+    assert.equal(f.sessions.get(header.id), undefined);
+    assert.equal(f.cache.requireTable().get(header.id), undefined);
+    await f.registry.deleteSession(header.id);
+    assert.equal(await f.persistence.stat(header.id), undefined);
+  });
+}
+const coldTest = hasColdFold ? test : test.skip;
+coldTest('Issue88: real cold service path persists official JSON and survives close/reopen without live sessions', async t => {
   const f = await setup(t); const header = await f.create(42, 'Issue88 synthetic title');
   assert.equal(f.sessions.get(header.id), undefined);
   const diagnosis = await f.registry.diagnoseSessionCaches(); assert.equal(diagnosis.count, 1);
@@ -74,7 +90,7 @@ test('Issue88: real cold service path persists official JSON and survives close/
 });
 
 for (const point of ['before-read', 'during-read', 'during-save', 'after-timeout']) {
-  test(`Issue88: real deletion ${point} cannot resurrect cache; same-ID new lifecycle remains repairable`, async t => {
+  coldTest(`Issue88: real deletion ${point} cannot resurrect cache; same-ID new lifecycle remains repairable`, async t => {
     const f = await setup(t); const header = await f.create();
     const diagnosis = await f.registry.diagnoseSessionCaches();
     const entered = deferred(), release = deferred();
@@ -115,7 +131,7 @@ for (const point of ['before-read', 'during-read', 'during-save', 'after-timeout
   });
 }
 
-test('Issue88: activity appearing during real read closes reader, never writes or activates sessions', async t => {
+coldTest('Issue88: activity appearing during real read closes reader, never writes or activates sessions', async t => {
   const f = await setup(t); const header = await f.create();
   const diagnosis = await f.registry.diagnoseSessionCaches();
   let active = false, closed = false;
