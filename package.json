@@ -1,7 +1,15 @@
 {
   "name": "@local/dsh-archive-personal",
-  "version": "0.6.0",
-  "description": "DSH 个人归档：多词全文检索、分页只读预览、Markdown 导出、收藏与批量整理。",
+  "version": "0.7.0",
+  "description": "DSH 个人归档：多词全文检索、分页只读预览、Markdown 导出、收藏、自动更新与 Rust 高性能独立引擎。",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/donalaaaaaaa/dsh-archive-personal.git"
+  },
+  "homepage": "https://github.com/donalaaaaaaa/dsh-archive-personal",
+  "bugs": {
+    "url": "https://github.com/donalaaaaaaa/dsh-archive-personal/issues"
+  },
   "type": "module",
   "packageManager": "pnpm@11.22.0",
   "engines": {
@@ -120,6 +128,12 @@
     "manifestVersion": 1,
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "update": {
+      "provider": "github-releases",
+      "repo": "donalaaaaaaa/dsh-archive-personal",
+      "assetPattern": "local-dsh-archive-personal-*.tgz",
+      "autoCheck": true
     },
     "client": {
       "inject": [

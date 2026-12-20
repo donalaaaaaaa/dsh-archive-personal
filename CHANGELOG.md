@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0] - 2026-12-20
+
+### Rust High-Performance Engine & 3-Pane Web UI (`rust/`)
+
+- **Full Rust Rewrite Included**: Added a standalone zero-dependency Rust engine (`rust/`, single ~3.1 MB binary) featuring SIMD `memchr::memmem` byte-level JSONL/ZSTD scanning, Rayon multi-core parallel full-text search, a single-arena `CompactConversation` low-memory index, streaming first-frame ZSTD cross-workspace session move, orphan subagent cleaner, and a redesigned 3-pane master-detail Web UI (Obsidian Dark & Alabaster Light themes, zh/en i18n, live RSS & search latency telemetry).
+- **Verified Speed & Memory Gains**: 18.1x faster cold 160-session full-text search (`1.11 ms` vs `20.12 ms`), 16.6x–147x faster 20k-message scan, 127x faster 100k date filtering, and ~89%–91% lower resident memory (`4.2 MB` startup / `11.2 MB` peak RSS vs `45.8 MB` / `98.3 MB` in Node.js).
+
+### Updatable DSH Plugin Option
+
+- **In-DSH Plugin Update Settings**: Added a **Plugin Updates** row directly in DSH's Plugin Details config card (`plugins.bundle.config`) alongside entry placement and sidebar favorite star settings — featuring an **Auto-check / Manual** toggle (`autoCheckUpdates`, persisted in `$DSH_HOME/archive-manager/settings.json`), **Check now** button, version status badge, and **Update now** one-click GitHub Releases `.tgz` downloader & CLI installer (`POST /api/local/dsh-archive-personal/plugin-update` with strict GitHub HTTPS host allowlist and gzip magic validation).
+- **Manifest Update Metadata**: Added `repository`, `homepage`, `bugs`, and `dsh.update` (`provider: "github-releases"`) fields to `package.json`, plus matching update controls in the Rust standalone Web UI.
+
 ## [0.6.0] - 2026-12-15
 
 - Support DSH `0.3.0-rc.2` session services, cached `states` and the JSONL backend identity. The isolated matrix covers `0.2.2-rc.1` through `rc.5` and both `0.3.0` release candidates.

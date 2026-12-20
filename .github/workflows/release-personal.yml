@@ -1,0 +1,103 @@
+name: Release Personal Archive (DSH Plugin + Rust Binaries)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build assets for (e.g. v0.7.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-plugin:
+    if: github.repository == 'donalaaaaaaa/dsh-archive-personal'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build DSH plugin package
+        run: |
+          npm install --no-save esbuild@0.25.0
+          node scripts/build.mjs
+          node scripts/check-package.mjs
+          npm pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-plugin-tgz
+          path: local-dsh-archive-personal-*.tgz
+
+  build-rust:
+    if: github.repository == 'donalaaaaaaa/dsh-archive-personal'
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x86_64
+            ext: ''
+            archive: tar.gz
+          - os: windows-latest
+            target: windows-x86_64
+            ext: '.exe'
+            archive: zip
+          - os: macos-latest
+            target: macos-arm64
+            ext: ''
+            archive: tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test & build Rust binary
+        working-directory: rust
+        run: |
+          cargo test
+          cargo build --release
+      - name: Package binary (Unix)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          tar -C rust/target/release -czf "dsh-archive-${TAG}-${{ matrix.target }}.tar.gz" "dsh-archive${{ matrix.ext }}"
+      - name: Package binary (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $tag = "${{ inputs.tag || github.ref_name }}"
+          Compress-Archive -Path "rust/target/release/dsh-archive.exe" -DestinationPath "dsh-archive-$tag-${{ matrix.target }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-${{ matrix.target }}
+          path: dsh-archive-*
+
+  upload-release:
+    needs: [build-plugin, build-rust]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" * --clobber
+          else
+            gh release create "$TAG" * --title "DSH Personal Archive $TAG" --generate-notes
+          fi

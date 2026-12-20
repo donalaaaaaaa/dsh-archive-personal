@@ -2,8 +2,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Context } from "@deepseek-ai/cordis";
 import { symbols } from "@deepseek-ai/cordis";
-import { getEntryLocation, getSidebarFavoriteStarMode, setEntryLocation, setSidebarFavoriteStarMode } from "./plugin-settings.js";
+import {
+	getAutoCheckUpdates, getEntryLocation, getSidebarFavoriteStarMode, getUpdateChannel,
+	setAutoCheckUpdates, setEntryLocation, setSidebarFavoriteStarMode, setUpdateChannel,
+} from "./plugin-settings.js";
 import type { FavoriteStarMode } from "./plugin-settings.js";
+import { checkPluginUpdate, installPluginUpdate, readInstalledPluginVersion } from "./plugin-updater.js";
 import { apply as installHost, inject as hostInject } from "./host-install.js";
 import { authorizeExplorerPath } from "./explorer-path-policy.js";
 import { revealPathInSystem } from "./native-explorer.js";
@@ -14,6 +18,7 @@ const inject = ["webServer", ...hostInject];
 const SIDEBAR_ENTRY_ENDPOINT = "/api/local/dsh-archive-personal/sidebar-entry";
 const SIDEBAR_FAVORITE_STAR_ENDPOINT = "/api/local/dsh-archive-personal/sidebar-favorite-star";
 const OPEN_IN_EXPLORER_ENDPOINT = "/api/local/dsh-archive-personal/open-in-explorer";
+const PLUGIN_UPDATE_ENDPOINT = "/api/local/dsh-archive-personal/plugin-update";
 const managedRoutes = Symbol.for("dsh-archive-manager.managed-routes");
 
 const header = (req: IncomingMessage, name: string) => { const v = req.headers?.[name]; return Array.isArray(v) ? v[0] : v; };
@@ -119,6 +124,45 @@ function registerSettingsRoutes(ctx: HostContext): () => void {
 				catch (e) { ctx.logger?.warn?.(`open in explorer failed: ${String(e)}`); sendJson(res, 500, { ok: false, error: "打开系统资源管理器失败。" }); }
 			},
 		}),
+		registerJsonRoute(ctx, PLUGIN_UPDATE_ENDPOINT, {
+			async get(res) {
+				const [autoCheckUpdates, updateChannel, currentVersion] = await Promise.all([
+					getAutoCheckUpdates(), getUpdateChannel(), readInstalledPluginVersion(),
+				]);
+				const status = autoCheckUpdates ? await checkPluginUpdate({ currentVersion, includePrerelease: updateChannel === "prerelease" }) : null;
+				sendJson(res, 200, { ok: true, currentVersion, autoCheckUpdates, updateChannel, status });
+			},
+			async post(body, res) {
+				const action = typeof body.action === "string" ? body.action : "check";
+				if (action === "settings") {
+					let autoCheckUpdates = await getAutoCheckUpdates();
+					let updateChannel = await getUpdateChannel();
+					if (typeof body.autoCheckUpdates === "boolean") autoCheckUpdates = await setAutoCheckUpdates(body.autoCheckUpdates);
+					if (body.updateChannel === "stable" || body.updateChannel === "prerelease") updateChannel = await setUpdateChannel(body.updateChannel);
+					const currentVersion = await readInstalledPluginVersion();
+					sendJson(res, 200, { ok: true, currentVersion, autoCheckUpdates, updateChannel });
+					return;
+				}
+				if (action === "check") {
+					const updateChannel = body.updateChannel === "prerelease" ? "prerelease" : await getUpdateChannel();
+					const status = await checkPluginUpdate({ force: body.force !== false, includePrerelease: updateChannel === "prerelease" });
+					sendJson(res, 200, { ok: true, autoCheckUpdates: await getAutoCheckUpdates(), updateChannel, status });
+					return;
+				}
+				if (action === "install") {
+					const updateChannel = await getUpdateChannel();
+					const profile = body.profile === "web" ? "web" : "desktop";
+					try {
+						const install = await installPluginUpdate({ profile, includePrerelease: updateChannel === "prerelease" });
+						sendJson(res, 200, { ok: true, install });
+					} catch (e) {
+						sendJson(res, 500, { ok: false, error: e instanceof Error ? e.message : String(e) });
+					}
+					return;
+				}
+				sendJson(res, 400, { ok: false, error: "未知 action，仅支持 settings、check 或 install" });
+			},
+		}),
 	];
 	return () => { for (const d of disposers) try { d(); } catch {} };
 }
@@ -133,4 +177,4 @@ async function apply(ctx: Context, _config?: PluginConfig) {
 	return async () => { try { disposeRoutes(); } finally { await disposeHost(); } };
 }
 
-export { apply, inject, registerSettingsRoutes, OPEN_IN_EXPLORER_ENDPOINT, SIDEBAR_FAVORITE_STAR_ENDPOINT };
+export { apply, inject, registerSettingsRoutes, OPEN_IN_EXPLORER_ENDPOINT, SIDEBAR_FAVORITE_STAR_ENDPOINT, PLUGIN_UPDATE_ENDPOINT };

@@ -10,6 +10,8 @@ export interface ArchiveManagerSettings {
 	entryLocation?: EntryLocation;
 	sidebarEntry?: boolean;
 	sidebarFavoriteStar?: boolean | FavoriteStarMode;
+	autoCheckUpdates?: boolean;
+	updateChannel?: "stable" | "prerelease";
 }
 
 export function normalizeFavoriteStarMode(value: unknown): FavoriteStarMode {
@@ -61,7 +63,7 @@ async function replaceTextFile(file: string, next: string): Promise<void> {
 }
 
 function defaultSettings(): ArchiveManagerSettings {
-	return { entryLocation: "settings", sidebarEntry: false, sidebarFavoriteStar: "all" };
+	return { entryLocation: "settings", sidebarEntry: false, sidebarFavoriteStar: "all", autoCheckUpdates: true, updateChannel: "stable" };
 }
 
 export async function readSettings(): Promise<ArchiveManagerSettings> {
@@ -83,6 +85,8 @@ export async function readSettings(): Promise<ArchiveManagerSettings> {
 			entryLocation,
 			sidebarEntry: entryLocation !== "settings",
 			sidebarFavoriteStar: normalizeFavoriteStarMode(item.sidebarFavoriteStar),
+			autoCheckUpdates: typeof item.autoCheckUpdates === "boolean" ? item.autoCheckUpdates : true,
+			updateChannel: item.updateChannel === "prerelease" ? "prerelease" : "stable",
 		};
 		cachedRead = { path, stamp, value };
 		return { ...value };
@@ -99,6 +103,8 @@ export async function writeSettings(next: ArchiveManagerSettings): Promise<void>
 		entryLocation: location,
 		sidebarEntry: location !== "settings",
 		sidebarFavoriteStar: normalizeFavoriteStarMode(next.sidebarFavoriteStar),
+		autoCheckUpdates: typeof next.autoCheckUpdates === "boolean" ? next.autoCheckUpdates : true,
+		updateChannel: next.updateChannel === "prerelease" ? "prerelease" : "stable",
 	};
 	await replaceTextFile(path, `${JSON.stringify(normalized, null, 2)}\n`);
 	cachedRead = undefined;
@@ -165,4 +171,27 @@ export async function setSidebarFavoriteStar(value: FavoriteStarMode | boolean):
 		return value;
 	}
 	return setSidebarFavoriteStarMode(value);
+}
+
+export const getAutoCheckUpdates = async (): Promise<boolean> => (await readSettings()).autoCheckUpdates !== false;
+
+export function setAutoCheckUpdates(enabled: boolean): Promise<boolean> {
+	if (typeof enabled !== "boolean") throw new TypeError("autoCheckUpdates must be a boolean");
+	return updateSettings((current) => {
+		current.autoCheckUpdates = enabled;
+		return enabled;
+	});
+}
+
+export const getUpdateChannel = async (): Promise<"stable" | "prerelease"> =>
+	(await readSettings()).updateChannel === "prerelease" ? "prerelease" : "stable";
+
+export function setUpdateChannel(channel: "stable" | "prerelease"): Promise<"stable" | "prerelease"> {
+	if (channel !== "stable" && channel !== "prerelease") {
+		throw new TypeError("updateChannel must be 'stable' or 'prerelease'");
+	}
+	return updateSettings((current) => {
+		current.updateChannel = channel;
+		return channel;
+	});
 }

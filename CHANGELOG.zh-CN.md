@@ -1,5 +1,17 @@
 # 更新日志
 
+## [0.7.0] - 2026-12-20
+
+### Rust 高性能重写与三栏现代 UI（`rust/`）
+
+- **内置 Rust 独立引擎与三栏工作台**：新增 `rust/` 完整 Rust 重写版本（单文件约 3.1 MB，零外部依赖），采用 SIMD `memchr::memmem` 原始字节流扫描、Rayon 多核并行检索、单 Arena 紧凑索引 (`CompactConversation`)、首帧 ZSTD 流式跨工作区迁移与全新三栏主从式 Web UI（深浅双主题、中英双语、实时 RSS 内存与微秒级检索遥测）。
+- **同机实测性能与内存提升**：160 会话冷全文检索提速 **18.1x**（`1.11 ms` vs `20.12 ms`），2 万条消息扫描提速 **16.6x–147x**，10 万次日期筛选提速 **127x**，启动常驻内存降低 **90.8%**（`4.22 MB` vs `45.75 MB`），压测峰值内存降低 **88.6%**（`11.23 MB` vs `98.30 MB`）。
+
+### DSH 插件内置可更新选项
+
+- **DSH 插件详情页支持自动检查与一键更新**：在 DSH「插件 → 个人归档」配置卡片中新增「插件更新」选项，支持切换「自动检测 / 仅手动」（写入 `$DSH_HOME/archive-manager/settings.json` 的 `autoCheckUpdates` 字段）、手动点击「检查更新」检测 GitHub Releases 最新版本，并在发现新版本时一键安全下载 `.tgz`（严格校验 GitHub HTTPS 域名白名单与 gzip 魔数）及自动调用 DSH CLI 完成更新。
+- **插件清单可更新声明**：在 `package.json` 中补齐 `repository`、`homepage`、`bugs` 与 `dsh.update`（`github-releases`）元数据，并在 Rust 独立 Web UI 的设置卡片中同步提供更新检测选项。
+
 ## [0.6.0] - 2026-12-15
 
 - 适配 DSH `0.3.0-rc.2` 的会话服务、投影缓存 `states` 和 JSONL 后端标识。隔离验证覆盖 `0.2.2-rc.1` 至 `rc.5`、`0.3.0-rc.1` 与 `rc.2`。

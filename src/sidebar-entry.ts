@@ -1,9 +1,10 @@
 // Modified for DSH Personal Archive. See NOTICE.
 import * as React from "react";
-import { IconArchiveOutlineMedium, SegmentedControl } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button, IconArchiveOutlineMedium, SegmentedControl } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { ClientContext } from "./client-compat.js";
 import type { Translate } from "./client-types.js";
 import type { EntryLocation, FavoriteStarMode } from "./plugin-settings.js";
+import type { PluginUpdateInfo, PluginUpdateInstallResult } from "./plugin-updater.js";
 
 const h = React.createElement;
 export const BUNDLE_KEY = "@local/dsh-archive-personal";
@@ -18,6 +19,10 @@ export const sidebarEntryCss = [
 	".dsham_bundle_title{font-size:13px;font-weight:500;line-height:20px;color:var(--dsw-alias-label-primary)}",
 	".dsham_bundle_desc{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}",
 	".dsham_bundle_error{font-size:12px;line-height:16px;color:var(--dsw-alias-state-error-primary,#ef4444);margin-top:2px}",
+	".dsham_bundle_status{font-size:12px;line-height:17px;color:var(--dsw-alias-state-business-primary,#4176e6);margin-top:3px}",
+	".dsham_bundle_actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;flex:none}",
+	".dsham_bundle_link{font-size:12px;color:var(--dsw-alias-link,#4176e6);text-decoration:none}",
+	".dsham_bundle_link:hover{text-decoration:underline}",
 ].join("");
 
 export function ensureSidebarEntryStyle(): void {
@@ -38,13 +43,35 @@ export function ArchiveBundleConfigCard(props: {
 	sidebarFavoriteStarEnabled?: boolean; onToggleSidebarFavoriteStar?: (enabled: boolean) => void;
 	sidebarFavoriteStarDisabled?: boolean; sidebarFavoriteStarMode?: FavoriteStarMode;
 	onSidebarFavoriteStarModeChange?: (mode: FavoriteStarMode) => void;
+	autoCheckUpdates?: boolean; onAutoCheckUpdatesChange?: (enabled: boolean) => void;
+	updateInfo?: PluginUpdateInfo | null; updateBusy?: boolean; updateNotice?: string | null; updateError?: string | null;
+	onCheckUpdates?: () => void; onInstallUpdate?: () => void;
 }) {
 	ensureSidebarEntryStyle();
-	const { t, location, onLocationChange, errorMessage, enabled = false, onToggle, disabled, sidebarFavoriteStarEnabled = true, onToggleSidebarFavoriteStar, sidebarFavoriteStarDisabled, sidebarFavoriteStarMode, onSidebarFavoriteStarModeChange } = props;
-	const row = (title: string, desc: string, control: React.ReactNode, err?: string | null) => h("div", { className: "dsham_bundle_row" },
-		h("div", { className: "dsham_bundle_label_box" }, h("span", { className: "dsham_bundle_title" }, title), h("span", { className: "dsham_bundle_desc" }, desc), err ? h("span", { className: "dsham_bundle_error", role: "alert" }, err) : null),
+	const {
+		t, location, onLocationChange, errorMessage, enabled = false, onToggle, disabled,
+		sidebarFavoriteStarEnabled = true, onToggleSidebarFavoriteStar, sidebarFavoriteStarDisabled,
+		sidebarFavoriteStarMode, onSidebarFavoriteStarModeChange,
+		autoCheckUpdates = true, onAutoCheckUpdatesChange, updateInfo, updateBusy = false,
+		updateNotice, updateError, onCheckUpdates, onInstallUpdate,
+	} = props;
+	const row = (title: string, desc: string, control: React.ReactNode, err?: string | null, extra?: React.ReactNode) => h("div", { className: "dsham_bundle_row" },
+		h("div", { className: "dsham_bundle_label_box" }, h("span", { className: "dsham_bundle_title" }, title), h("span", { className: "dsham_bundle_desc" }, desc), extra ?? null, err ? h("span", { className: "dsham_bundle_error", role: "alert" }, err) : null),
 		control,
 	);
+	const statusLine = updateNotice
+		? h("span", { className: "dsham_bundle_status", role: "status" }, updateNotice)
+		: updateInfo?.error
+			? h("span", { className: "dsham_bundle_error", role: "alert" }, t("update.failed", { detail: updateInfo.error }))
+			: updateInfo?.hasUpdate && updateInfo.latestVersion
+				? h("span", { className: "dsham_bundle_status", role: "status" },
+					t("update.available", { latest: updateInfo.latestVersion, current: updateInfo.currentVersion }),
+					updateInfo.releaseUrl ? h(React.Fragment, null, " · ", h("a", { className: "dsham_bundle_link", href: updateInfo.releaseUrl, target: "_blank", rel: "noopener noreferrer" }, t("update.viewRelease"))) : null,
+				)
+				: updateInfo?.latestVersion
+					? h("span", { className: "dsham_bundle_desc" }, t("update.upToDate", { version: updateInfo.currentVersion }))
+					: null;
+
 	return h(React.Fragment, null,
 		row(t("entry.location.title"), t("entry.location.desc"), h(SegmentedControl, {
 			id: "dsham-bundle-entry-location", value: location ?? (enabled ? "both" : "settings"), label: t("entry.location.title"), disabled,
@@ -57,6 +84,15 @@ export function ArchiveBundleConfigCard(props: {
 			onChange: (next: string) => { if (next === "all" || next === "favorites" || next === "none") { if (onSidebarFavoriteStarModeChange) onSidebarFavoriteStarModeChange(next); else onToggleSidebarFavoriteStar?.(next !== "none"); } },
 			options: [{ value: "all", label: t("sidebar.favoriteStar.all") }, { value: "favorites", label: t("sidebar.favoriteStar.favorites") }, { value: "none", label: t("sidebar.favoriteStar.none") }],
 		})) : null,
+		(onAutoCheckUpdatesChange || onCheckUpdates) ? row(t("update.title"), t("update.desc"), h("div", { className: "dsham_bundle_actions" },
+			onAutoCheckUpdatesChange ? h(SegmentedControl, {
+				id: "dsham-bundle-auto-update", value: autoCheckUpdates ? "on" : "off", label: t("update.title"), disabled: updateBusy,
+				onChange: (next: string) => onAutoCheckUpdatesChange(next === "on"),
+				options: [{ value: "on", label: t("update.auto.on") }, { value: "off", label: t("update.auto.off") }],
+			}) : null,
+			onCheckUpdates ? h(Button, { variant: "outline", size: "sm", disabled: updateBusy, onClick: onCheckUpdates }, t(updateBusy ? "update.checking" : "update.check")) : null,
+			(updateInfo?.hasUpdate && onInstallUpdate) ? h(Button, { variant: "primary", size: "sm", disabled: updateBusy, onClick: onInstallUpdate }, t(updateBusy ? "update.installing" : "update.install")) : null,
+		), updateError, statusLine) : null,
 	);
 }
 
@@ -64,17 +100,29 @@ export function ArchiveBundleConfigCardWrapper(props: {
 	t: Translate; getLocation: () => EntryLocation; setLocation: (next: EntryLocation) => Promise<unknown>;
 	getSidebarFavoriteStarMode?: () => FavoriteStarMode; setSidebarFavoriteStarMode?: (next: FavoriteStarMode) => Promise<unknown>;
 	getSidebarFavoriteStarEnabled?: () => boolean; setSidebarFavoriteStar?: (next: boolean) => Promise<unknown>;
+	getAutoCheckUpdates?: () => boolean; setAutoCheckUpdates?: (next: boolean) => Promise<unknown>;
+	getUpdateInfo?: () => PluginUpdateInfo | null; checkUpdates?: () => Promise<PluginUpdateInfo | null>;
+	installUpdate?: () => Promise<PluginUpdateInstallResult | null>;
 	subscribe: (fn: () => void) => () => void;
 }) {
 	const readStar = (): FavoriteStarMode => props.getSidebarFavoriteStarMode?.() ?? (props.getSidebarFavoriteStarEnabled?.() === false ? "none" : "all");
 	const [location, setLocation] = React.useState<EntryLocation>(props.getLocation);
 	const [starMode, setStarMode] = React.useState<FavoriteStarMode>(readStar);
+	const [autoUpdates, setAutoUpdates] = React.useState<boolean>(() => props.getAutoCheckUpdates?.() ?? true);
+	const [updateInfo, setUpdateInfo] = React.useState<PluginUpdateInfo | null>(() => props.getUpdateInfo?.() ?? null);
+	const [updateBusy, setUpdateBusy] = React.useState(false);
+	const [updateNotice, setUpdateNotice] = React.useState<string | null>(null);
+	const [updateError, setUpdateError] = React.useState<string | null>(null);
 	const [saveError, setSaveError] = React.useState<string | null>(null);
 	const [savingLocation, setSavingLocation] = React.useState(false);
 	const [savingStar, setSavingStar] = React.useState(false);
 
 	React.useEffect(() => {
-		const sync = () => { setLocation(props.getLocation()); setSaveError(null); setStarMode(readStar()); };
+		const sync = () => {
+			setLocation(props.getLocation()); setSaveError(null); setStarMode(readStar());
+			if (props.getAutoCheckUpdates) setAutoUpdates(props.getAutoCheckUpdates());
+			if (props.getUpdateInfo) setUpdateInfo(props.getUpdateInfo());
+		};
 		sync();
 		return props.subscribe(sync);
 	}, [props]);
@@ -95,11 +143,35 @@ export function ArchiveBundleConfigCardWrapper(props: {
 			(props.setSidebarFavoriteStarMode ? props.setSidebarFavoriteStarMode(next) : props.setSidebarFavoriteStar!(next !== "none"))
 				.catch(() => setStarMode(readStar())).finally(() => setSavingStar(false));
 		} : undefined,
+		autoCheckUpdates: autoUpdates,
+		onAutoCheckUpdatesChange: props.setAutoCheckUpdates ? (next) => {
+			setUpdateBusy(true); setUpdateError(null); setAutoUpdates(next);
+			props.setAutoCheckUpdates!(next).catch((err) => {
+				setAutoUpdates(props.getAutoCheckUpdates?.() ?? true);
+				setUpdateError(err instanceof Error ? err.message : String(err));
+			}).finally(() => setUpdateBusy(false));
+		} : undefined,
+		updateInfo, updateBusy, updateNotice, updateError,
+		onCheckUpdates: props.checkUpdates ? () => {
+			setUpdateBusy(true); setUpdateError(null); setUpdateNotice(null);
+			props.checkUpdates!().then((info) => { if (info) setUpdateInfo(info); })
+				.catch((err) => setUpdateError(err instanceof Error ? err.message : String(err)))
+				.finally(() => setUpdateBusy(false));
+		} : undefined,
+		onInstallUpdate: props.installUpdate ? () => {
+			setUpdateBusy(true); setUpdateError(null); setUpdateNotice(null);
+			props.installUpdate!().then((res) => { if (res?.message) setUpdateNotice(res.message); })
+				.catch((err) => setUpdateError(err instanceof Error ? err.message : String(err)))
+				.finally(() => setUpdateBusy(false));
+		} : undefined,
 	});
 }
 
 export interface SetupSidebarEntryOptions {
-	callApi: (path: "/sidebar-entry" | "/sidebar-favorite-star", options?: RequestInit) => Promise<{ location?: EntryLocation; enabled?: boolean; mode?: FavoriteStarMode }>;
+	callApi: (path: "/sidebar-entry" | "/sidebar-favorite-star" | "/plugin-update", options?: RequestInit) => Promise<{
+		location?: EntryLocation; enabled?: boolean; mode?: FavoriteStarMode;
+		autoCheckUpdates?: boolean; status?: PluginUpdateInfo | null; install?: PluginUpdateInstallResult;
+	}>;
 	renderPanel: (ownerProps?: Record<string, unknown>) => React.ReactNode;
 	injectProps?: () => Record<string, unknown>;
 	ns: string;
@@ -129,6 +201,8 @@ export function setupSidebarEntry(ctx: ClientContext, options: SetupSidebarEntry
 	const { callApi, renderPanel, ns } = options;
 	let entryLocation: EntryLocation = "settings";
 	let starMode: FavoriteStarMode = "all";
+	let autoCheckUpdates = true;
+	let updateInfo: PluginUpdateInfo | null = null;
 	let sidebarSupported = false; let mainSupported = false; let destroyed = false;
 	let offPanel: (() => void) | null = null; let offRow: (() => void) | null = null;
 	let epoch = 0; let starEpoch = 0;
@@ -183,12 +257,42 @@ export function setupSidebarEntry(ctx: ClientContext, options: SetupSidebarEntry
 		sync(); notify(); try { options.onLocationChange?.(entryLocation); } catch {}
 	}).catch(() => {});
 
+	const setAutoCheckUpdates = async (next: boolean): Promise<boolean> => {
+		if (destroyed) return autoCheckUpdates;
+		const prev = autoCheckUpdates;
+		autoCheckUpdates = next; notify();
+		try {
+			await callApi("/plugin-update", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "settings", autoCheckUpdates: next }) });
+			return next;
+		} catch (err) {
+			autoCheckUpdates = prev; notify(); throw err;
+		}
+	};
+	const checkUpdates = async (): Promise<PluginUpdateInfo | null> => {
+		if (destroyed) return updateInfo;
+		const res = await callApi("/plugin-update", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "check", force: true }) });
+		if (!destroyed && res?.status) { updateInfo = res.status; notify(); }
+		return updateInfo;
+	};
+	const installUpdate = async (): Promise<PluginUpdateInstallResult | null> => {
+		if (destroyed) return null;
+		const res = await callApi("/plugin-update", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "install", profile: "desktop" }) });
+		return res?.install ?? null;
+	};
+
 	const initStarEpoch = starEpoch;
 	callApi("/sidebar-favorite-star").then((res) => {
 		if (destroyed || starEpoch !== initStarEpoch || !res) return;
 		if (res.mode === "all" || res.mode === "favorites" || res.mode === "none") starMode = res.mode;
 		else if (typeof res.enabled === "boolean") starMode = res.enabled ? "all" : "none";
 		notify(); emitStar(starMode);
+	}).catch(() => {});
+
+	callApi("/plugin-update").then((res) => {
+		if (destroyed || !res) return;
+		if (typeof res.autoCheckUpdates === "boolean") autoCheckUpdates = res.autoCheckUpdates;
+		if (res.status) updateInfo = res.status;
+		notify();
 	}).catch(() => {});
 
 	(ctx as unknown as { inject?(deps: string[], fn: (s: { layout?: typeof layoutService }) => void): void })
@@ -200,6 +304,8 @@ export function setupSidebarEntry(ctx: ClientContext, options: SetupSidebarEntry
 		ownerProps?.view === "summary" ? null : h(ArchiveBundleConfigCardWrapper, {
 			t: ctx.locale.bind(ns), getLocation: () => entryLocation, setLocation,
 			getSidebarFavoriteStarMode: () => starMode, setSidebarFavoriteStarMode,
+			getAutoCheckUpdates: () => autoCheckUpdates, setAutoCheckUpdates,
+			getUpdateInfo: () => updateInfo, checkUpdates, installUpdate,
 			subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
 		}),
 	));

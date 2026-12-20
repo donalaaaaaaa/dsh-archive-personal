@@ -19,3 +19,8 @@ docs/
 
 # 本机代码索引
 .codegraph/
+
+# Rust 构建产物
+rust/target/
+target/
+release-dist/
