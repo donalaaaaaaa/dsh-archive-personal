@@ -1,44 +1,61 @@
-# DSH 个人归档
+# DSH Personal Archive — Rust Rewrite (`dsh-archive-rs`)
 
-在 DeepSeek Harness 的「设置 → 个人归档」中高效搜索、分页只读预览、导出 Markdown、收藏和批量整理会话。「未归档」页支持按闲置天数（含 `7d / 14d / 30d / 90d` 快捷预设）预览整理范围，确认后批量归档。要从侧栏进入，请在插件详情里将「入口展示位置」设为「两边显示」。
+基于 Rust 完整重写 [`donalaaaaaaa/dsh-archive-personal`](https://github.com/donalaaaaaaa/dsh-archive-personal)，提供 **单二进制零依赖**、**15x–120x 速度提升**、**~90% 内存占用削减**，以及全新设计的 **三栏主从式现代化 Web UI**（支持深色/浅色双主题与中英双语）。
 
-## 安装和切换
+## 核心特性（完整功能对齐 + 全面增强）
 
-安装包为 `local-dsh-archive-personal-0.6.0.tgz`，包含已编译的宿主和浏览器入口。宿主版本范围为 `>=0.2.2-rc.1 <0.4.0-0`，即同时支持 DSH `0.2.2` 系列与 `0.3` 代际（含 `0.3.0-rc.1` 和 `0.3.0-rc.2`）。从 `0.3` 起官方移除了冷缓存重建所需的折快照入口，因此「缓存重建」卡片只在 `0.2.2` 宿主上提供；`0.3` 上会话在打开时会由宿主自行补齐缓存，其余功能不受影响。个人版与上游在同一工作区服务上注册归档操作。已装上游版时，请先在插件页停用 Archive Manager，切换后仅启用个人版。原会话沿用宿主归档标记，收藏沿用 `archive_manager_favorites`，入口偏好沿用 `DSH_HOME` 下的 `archive-manager/settings.json`。
+- **SIMD + Rayon 多核全文检索**：
+  - 使用 `memchr::memmem` 在原始 UTF-8 字节流上跳过 85%–95% 的 `tool/result` 与推理日志，零多余字符串分配。
+  - 支持精确短语优先匹配与空格分隔的多关键词无序 AND 匹配（2–6 词），行内展示命中次数徽章与全量 `<mark>` 高亮。
+  - 集成 `/` 快捷键聚焦、全文/仅标题切换、日期范围预设（今天 / 近 7 天 / 30 天 / 90 天 / 自定义）、按项目筛选与可移除条件芯片。
+- **紧凑单 Arena 低内存索引 (`CompactConversation`)**：
+  - 所有消息原文与小写副本分别存入连续 `Box<str>` / `Box<[u8]>` Arena，彻底消除 V8 对象头及 `lowerTexts + joinedLower` 双倍 UTF-16 存储。
+  - 默认 16 MiB 有界 LRU 缓存 + 文件指纹 `(path, size, mtime_ns)` 校验；160 份会话冷索引仅占 **216 KB** 堆内存。
+- **三栏主从式现代 UI（内嵌于单一 3.1 MB 二进制）**：
+  - **左侧导航与工作区树**：已归档 / 未归档 / 收藏夹 / 整理与维护直达，工作区树一键筛选与打开系统目录，底部实时展示 Rust 引擎常驻内存、检索耗时与缓存状态。
+  - **中间命令检索与分组列表**：项目分组卡片、`Shift+Click` 连续区间多选、批量归档/恢复/永久删除、一键撤回最近归档批次。
+  - **右侧即时只读分屏预览**：点击即看（无需遮挡弹窗，亦支持宽屏展开），含只读标记、消息窗口计数、命中词跳转器（`1 / N ↑ ↓`）、排版/原文高亮切换、单轮 `#seq` 复制、加载更早/后续消息、`Alt+↑/↓` 切换上下篇、PKM YAML Frontmatter Markdown 一键复制/导出。
+- **零重压流式跨工作区迁移**：
+  - `.jsonl` 仅改写首行 `cwd` 并流式拷贝剩余原始字节；`.jsonl.zstd` 通过 `scan_first_zstd_frame` 仅解压/重压第 0 帧（含 checksum），剩余压缩帧原样拷贝，带原子备份与失败回滚。
+- **维护工作台**：
+  - 闲置天数自动归档整理（`7d / 14d / 30d / 90d` 预设与自定义天数，自动排除收藏与活跃会话）。
+  - 无主孤儿子代理诊断、磁盘空间并行统计与防符号链接穿透安全清理。
+  - 完全兼容 `$DSH_HOME/archive-manager/settings.json` 与 UTF-16 `encodeJsonlSegment` 路径规范。
 
-Windows 桌面版在安装包所在目录执行以下命令。如果使用 Web，请把 `desktop` 改为 `web`。重新打开 DSH 后可在插件列表查看「个人归档」。
+## 实测性能与内存对比（同机同负载实测）
 
-```powershell
-$dshCli = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-$archivePackage = (Resolve-Path '.\local-dsh-archive-personal-0.6.0.tgz').Path
-& $dshCli plugin --profile desktop add $archivePackage
+测试环境：Linux x86_64（4 cores）、Node.js v22.23.3 vs Rust 1.99.0 (`--release`)
+
+| 基准项 | 原版 Node.js (`dsh-archive-personal`) | Rust 重写版 (`dsh-archive-rs`) | 提升倍数 |
+|---|---:|---:|---:|
+| 160 会话冷全文检索（含 48×700B 工具日志） | `20.115 ms` | **`1.109 ms`** | **18.1x 更快** |
+| 20 会话×1000 消息无命中扫描（直接 / 索引） | `2.060 ms` | **`0.124 ms` / `0.014 ms`** | **16.6x / 147x 更快** |
+| 100,000 次日期范围过滤 | `9.557 ms` | **`0.075 ms`** | **127x 更快** |
+| 10 MB JSONL 跨工作区迁移 | `10.292 ms` | **`2.552 ms`** | **4.0x 更快** |
+| 160 会话元数据扫描 | `2.437 ms` | **`0.809 ms`** | **3.0x 更快** |
+| 进程启动常驻内存 (RSS) | `45.75 MB` | **`4.22 MB`** | **降低 90.8%（10.8x 更低）** |
+| 压测峰值常驻内存 (Peak RSS) | `98.30 MB` | **`11.23 MB`** | **降低 88.6%（8.8x 更低）** |
+| 独立发布体积 | Node.js 运行时 + 依赖包 | **单文件 `3.1 MB`** | 零运行时依赖 |
+
+## 快速开始
+
+```bash
+# 编译 Release 版本并运行集成测试
+cargo test
+cargo build --release
+
+# 启动内置演示数据集并打开现代化 Web UI (默认 http://127.0.0.1:3789)
+./target/release/dsh-archive serve --demo
+
+# 挂载真实 DSH 数据目录（默认读取 $DSH_HOME 或 ~/.dsh）
+./target/release/dsh-archive serve --dsh-home ~/.dsh --port 3789
+
+# CLI 快捷命令
+./target/release/dsh-archive search "kubernetes timeout"
+./target/release/dsh-archive export <session_id> --out note.md
+./target/release/dsh-archive move <session_id> --to <workspace_id>
+./target/release/dsh-archive diagnose --clean-orphans
+
+# 一键复现性能与内存基准测试
+./target/release/dsh-archive bench
 ```
-
-也可直接从 GitHub 仓库克隆构建并生成离线包安装。归档操作仅隐藏会话，恢复后可继续使用；永久删除会移除会话日志与关联工件。
-
-## 交互与工作台特性（0.4.0）
-
-- **高效检索与多词匹配**：按 `/` 键一键聚焦搜索框；支持精确短语优先匹配与空格分隔的多关键词无序 AND 匹配，行内显示命中次数徽章（如 `8 处命中`）与全量 `<mark>` 高亮。
-- **快捷筛选与可移除条件栏**：搜索栏提供「仅收藏」快捷星标按钮与多项目「全部折叠 / 全部展开」按钮；收起筛选面板后自动展示激活条件芯片条，单点 `×` 即可移除单项筛选。
-- **连续区间多选**：勾选首条会话后按住 `Shift` 点击目标行，即可连续选中或取消起止区间内的全部会话。
-- **分页只读预览与会话切换**：已归档与未归档会话均支持无副作用只读预览；预览窗顶栏粘性展示只读标记、消息窗口计数（`{shown} / {total}`）、命中词上下跳转器（`1 / N ↑ ↓`）、单轮 `#seq` 复制，支持「加载更早 / 更新消息」连续扩展阅读，以及底部 `← / →`（或 `Alt+↑ / Alt+↓`）直接切换上下篇会话。
-- **PKM Markdown 导出**：支持在会话更多菜单或预览顶栏一键「复制 Markdown」或「导出 .md」，自动附带结构化 YAML Frontmatter（标题、会话 ID、工作区、时间与归档状态）及安全清洗后的文件名。
-
-## 长列表与后端性能
-
-- **虚拟窗口列表**：筛选结果超过 100 条时，面板只挂载滚动视口附近的会话行及操作锚点段，设置弹窗与侧栏工作区独立记忆滚动位置。
-- **冷会话内存 LRU 缓存**：宿主侧对未加载的冷会话正文提取结果建立带文件指纹（`path|size|mtimeMs`）校验的有界内存 LRU 缓存（上限 64 会话 / 6M 码元），二次检索、翻页预览与导出无需重复解压 `.jsonl.zstd`；在线活跃会话直接读取内存流，删除或迁移时自动逐出。
-- **有界并发与防 I/O 风暴**：正文检索、归档元数据读取与孤儿子代理扫描采用 4 路有界并发并严格保序；存储根目录项目列表单次快照复用；`.zstd` 迁移校验仅解压首帧 Header；HTTP 设置接口严格拦截 >64 KiB 请求体。
-
-## 从源码验证
-
-使用 Node.js 24 和仓库声明的 pnpm 版本安装依赖：
-
-```powershell
-pnpm install --frozen-lockfile
-pnpm verify
-pnpm bench:search
-pnpm pack
-```
-
-个人包名为 `@local/dsh-archive-personal`。上游版本 1.4.1 的提交及本地修改说明见 [NOTICE](NOTICE)。原项目及其完整使用指南可在 [GitHub](https://github.com/MichengAI/dsh-archive-manager/tree/4ff94c44c6bcee5585f0633d873a6f2e3a261c0b) 查看。

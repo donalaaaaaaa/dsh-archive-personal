@@ -1,6 +1,0 @@
-# 个人版为官方工作区挂载归档操作，停用时由宿主卸载。
-- id: ui-workspace
-  disabled: false
-- insert:
-    - id: ui-workspace-archive-personal
-      name: '@local/dsh-archive-personal'
