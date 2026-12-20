@@ -533,7 +533,7 @@ export function startArchiveClient(require: HostRequire) {
 			);
 		}
 
-		const callSettingsApi = async (path: "/sidebar-entry" | "/sidebar-favorite-star" | "/open-in-explorer", options?: RequestInit) => {
+		const callSettingsApi = async (path: "/sidebar-entry" | "/sidebar-favorite-star" | "/open-in-explorer" | "/plugin-update", options?: RequestInit) => {
 			const res = await fetch(resolveApiUrl(`/api/local/dsh-archive-personal${path}`), { ...options, headers: { "content-type": "application/json", "x-local-archive-settings": "1", ...options?.headers } });
 			const data = await res.json();
 			if (!res.ok || !data || data.ok === false) throw new Error((typeof data?.error === "string" && data.error) || `HTTP ${res.status}`);

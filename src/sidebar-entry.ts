@@ -56,7 +56,9 @@ export function ArchiveBundleConfigCard(props: {
 		updateNotice, updateError, onCheckUpdates, onInstallUpdate,
 	} = props;
 	const row = (title: string, desc: string, control: React.ReactNode, err?: string | null, extra?: React.ReactNode) => h("div", { className: "dsham_bundle_row" },
-		h("div", { className: "dsham_bundle_label_box" }, h("span", { className: "dsham_bundle_title" }, title), h("span", { className: "dsham_bundle_desc" }, desc), extra ?? null, err ? h("span", { className: "dsham_bundle_error", role: "alert" }, err) : null),
+		extra != null
+			? h("div", { className: "dsham_bundle_label_box" }, h("span", { className: "dsham_bundle_title" }, title), h("span", { className: "dsham_bundle_desc" }, desc), err ? h("span", { className: "dsham_bundle_error", role: "alert" }, err) : null, extra)
+			: h("div", { className: "dsham_bundle_label_box" }, h("span", { className: "dsham_bundle_title" }, title), h("span", { className: "dsham_bundle_desc" }, desc), err ? h("span", { className: "dsham_bundle_error", role: "alert" }, err) : null),
 		control,
 	);
 	const statusLine = updateNotice

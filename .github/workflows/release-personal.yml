@@ -30,7 +30,7 @@ jobs:
           npm install --no-save esbuild@0.25.0
           node scripts/build.mjs
           node scripts/check-package.mjs
-          npm pack
+          npm pack --ignore-scripts
       - uses: actions/upload-artifact@v4
         with:
           name: dsh-plugin-tgz
