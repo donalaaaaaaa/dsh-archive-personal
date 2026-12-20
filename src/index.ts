@@ -115,15 +115,6 @@ function registerSettingsRoutes(ctx: HostContext): () => void {
 				sendJson(res, 200, { ok: true, mode, enabled: mode !== "none" });
 			},
 		}),
-		registerJsonRoute(ctx, OPEN_IN_EXPLORER_ENDPOINT, {
-			async post(body, res) {
-				const registry = ctx.get("workspaceRegistry") as { list?: () => { path: string }[] } | undefined;
-				const authorized = authorizeExplorerPath(typeof body.path === "string" ? body.path : "", typeof registry?.list === "function" ? registry.list().map((w) => w.path) : []);
-				if (!authorized) { sendJson(res, 403, { ok: false, error: "仅允许打开已注册的工作区目录。" }); return; }
-				try { sendJson(res, 200, { ok: true, opened: true, via: (await revealPathInSystem(authorized)).via }); }
-				catch (e) { ctx.logger?.warn?.(`open in explorer failed: ${String(e)}`); sendJson(res, 500, { ok: false, error: "打开系统资源管理器失败。" }); }
-			},
-		}),
 		registerJsonRoute(ctx, PLUGIN_UPDATE_ENDPOINT, {
 			async get(res) {
 				const [autoCheckUpdates, updateChannel, currentVersion] = await Promise.all([
@@ -161,6 +152,15 @@ function registerSettingsRoutes(ctx: HostContext): () => void {
 					return;
 				}
 				sendJson(res, 400, { ok: false, error: "未知 action，仅支持 settings、check 或 install" });
+			},
+		}),
+		registerJsonRoute(ctx, OPEN_IN_EXPLORER_ENDPOINT, {
+			async post(body, res) {
+				const registry = ctx.get("workspaceRegistry") as { list?: () => { path: string }[] } | undefined;
+				const authorized = authorizeExplorerPath(typeof body.path === "string" ? body.path : "", typeof registry?.list === "function" ? registry.list().map((w) => w.path) : []);
+				if (!authorized) { sendJson(res, 403, { ok: false, error: "仅允许打开已注册的工作区目录。" }); return; }
+				try { sendJson(res, 200, { ok: true, opened: true, via: (await revealPathInSystem(authorized)).via }); }
+				catch (e) { ctx.logger?.warn?.(`open in explorer failed: ${String(e)}`); sendJson(res, 500, { ok: false, error: "打开系统资源管理器失败。" }); }
 			},
 		}),
 	];
