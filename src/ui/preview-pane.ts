@@ -3,7 +3,7 @@ import type { ExportMarkdownResult, PreviewInput, Translate } from "../shared/co
 import { errorMessage } from "../shared/contracts.js";
 import { copySessionText, type ArchivePreviewMessage, type ArchivePreviewResult } from "../shared/discovery.js";
 import {
-	ICON_ARCHIVE, ICON_CLOSE, ICON_COPY, ICON_DOWN, ICON_DOWNLOAD, ICON_OPEN, ICON_RESTORE, ICON_UP, svgEl,
+	ICON_BACK, ICON_CLOSE, ICON_COPY, ICON_DOWN, ICON_DOWNLOAD, ICON_OPEN, ICON_RESTORE, ICON_UP, svgEl,
 } from "./icons.js";
 import { renderMessageContent } from "./markdown-view.js";
 
@@ -54,13 +54,19 @@ export function createPreviewPane(initialT: Translate, callbacks: PreviewPaneCal
 	head.className = "dsham_pv_head";
 	const titleRow = document.createElement("div");
 	titleRow.className = "dsham_pv_titleRow";
+	const titleLeft = document.createElement("div");
+	titleLeft.className = "dsham_pv_titleLeft";
+	const backBtn = document.createElement("button");
+	backBtn.type = "button";
+	backBtn.className = "dsham_btn is-sm is-ghost dsham_pv_backBtn";
 	const titleEl = document.createElement("h3");
 	titleEl.className = "dsham_pv_title";
+	titleLeft.append(backBtn, titleEl);
 	const closeBtn = document.createElement("button");
 	closeBtn.type = "button";
-	closeBtn.className = "dsham_btn is-icon is-ghost";
+	closeBtn.className = "dsham_btn is-sm is-icon is-ghost";
 	closeBtn.appendChild(svgEl(ICON_CLOSE));
-	titleRow.append(titleEl, closeBtn);
+	titleRow.append(titleLeft, closeBtn);
 
 	const metaRow = document.createElement("div");
 	metaRow.className = "dsham_pv_meta";
@@ -152,7 +158,7 @@ export function createPreviewPane(initialT: Translate, callbacks: PreviewPaneCal
 	const setActiveMark = (idx: number, scroll = false) => {
 		if (!marks.length) return;
 		activeMarkIdx = ((idx % marks.length) + marks.length) % marks.length;
-		marks.forEach((m, i) => m.classList.toggle("is-active", i === activeMarkIdx));
+		marks.forEach((m, i) => m.classList.toggle("is-current", i === activeMarkIdx));
 		matchBadge.textContent = t("discovery.matchNav", { current: activeMarkIdx + 1, total: marks.length });
 		if (scroll) {
 			try { marks[activeMarkIdx].scrollIntoView?.({ block: "center", behavior: "smooth" }); } catch {}
@@ -169,19 +175,13 @@ export function createPreviewPane(initialT: Translate, callbacks: PreviewPaneCal
 
 		if (!session) {
 			const idle = document.createElement("div");
-			idle.className = "dsham_pv_idle";
-			const icon = document.createElement("div");
-			icon.className = "dsham_emptyIcon";
-			icon.appendChild(svgEl(ICON_ARCHIVE));
-			const h3 = document.createElement("h3");
-			h3.textContent = t("discovery.previewIdleTitle");
-			const p = document.createElement("p");
-			p.textContent = t("discovery.previewIdleDesc");
-			idle.append(icon, h3, p);
+			idle.className = "dsham_pv_empty";
+			idle.textContent = t("discovery.previewIdleTitle");
 			body.appendChild(idle);
 			return;
 		}
 
+		backBtn.replaceChildren(svgEl(ICON_BACK), document.createTextNode(t("archives.back")));
 		titleEl.textContent = session.title;
 		titleEl.title = session.title;
 		closeBtn.setAttribute("aria-label", t("common.close"));
@@ -419,13 +419,15 @@ export function createPreviewPane(initialT: Translate, callbacks: PreviewPaneCal
 		}
 	};
 
-	closeBtn.addEventListener("click", () => {
+	const handleClose = () => {
 		drawerOpen = false;
 		session = null;
 		reqSeq++;
 		renderBody();
 		callbacks.onClose();
-	});
+	};
+	backBtn.addEventListener("click", handleClose);
+	closeBtn.addEventListener("click", handleClose);
 	fmtBtn.addEventListener("click", () => { if (mode !== "formatted") { mode = "formatted"; renderBody(); } });
 	rawBtn.addEventListener("click", () => { if (mode !== "raw") { mode = "raw"; renderBody(); } });
 	prevMatchBtn.addEventListener("click", () => setActiveMark(activeMarkIdx - 1, true));

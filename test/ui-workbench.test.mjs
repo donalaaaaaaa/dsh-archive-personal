@@ -127,10 +127,13 @@ test("ui/workbench & ui/styles: 行展平、体积格式化、纯浅色主题与
 	assert.deepEqual(w1Collapsed.map((r) => r.key), ["g:w1", "g:w2", "s:s3"]);
 	assert.equal(w1Collapsed[0].open, false);
 
-	// 样式表：纯浅色主题、GPU 合成属性、容器查询双栏布局
+	// 样式表：方案 4 纯浅色无框手风琴、GPU 合成属性、容器查询双栏布局与 hidden 强约束
+	assert.match(WORKBENCH_CSS, /\.dsham_wb \[hidden\]\{display:none!important\}/);
 	assert.match(WORKBENCH_CSS, /@container archive \(min-width: 840px\)/);
 	assert.match(WORKBENCH_CSS, /contain:strict/);
 	assert.match(WORKBENCH_CSS, /will-change:transform/);
 	assert.match(WORKBENCH_CSS, /translate3d/);
+	assert.match(WORKBENCH_CSS, /\.dsham_selBar\{[^}]*border-top:/);
+	assert.match(WORKBENCH_CSS, /\.dsham_checkLabel\{[^}]*font-size:13\.5px/);
 	assert.doesNotMatch(WORKBENCH_CSS, /prefers-color-scheme:\s*dark|data-theme=["']dark["']/);
 });

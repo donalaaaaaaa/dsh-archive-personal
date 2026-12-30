@@ -1,10 +1,10 @@
 /**
- * DSH 0.4 个人归档 · 零框架 GPU 合成纯浅色分栏工作台。
- *
- * 架构要点：
- * - 零 React 状态树重渲染：输入、滚动、多选、展开折叠与预览全部走细粒度信号 + 原生 DOM GPU 合成层。
- * - 宽屏设置页（>=840px）呈现“左列表 + 右常驻实时预览”一体工作台；窄侧栏自动收敛为单栏 + 滑出预览。
- * - 纯浅色视觉，直接消费 DSH 宿主 `--dsw-alias-*` 浅色 Token。
+ * 零框架纯浅色 GPU 合成工作台（方案 4 · 工作区手风琴目录）。
+ * - 极简单行顶栏 + 3 个下划线页签（未归档 / 已归档 / 星标收藏）
+ * - 闲置整理归入「未归档」页签内部
+ * - 空归档保持干净留白（无卡片、无边框占位）
+ * - 勾选时底部展开全宽浅色批量栏（13.5px 清晰字号 + 32px 标准按钮，永不遮挡列表行）
+ * - 540px 设置弹窗下点击会话平滑钻入全宽阅览页；840px+ 侧边栏主面板自动展开双栏分屏
  */
 import type { BatchProgress, BatchResult, OrganizeKind, SearchHit, Translate } from "../shared/contracts.js";
 import { errorMessage } from "../shared/contracts.js";
@@ -14,16 +14,16 @@ import { idleArchiveCandidate } from "../shared/organizer.js";
 import type { ArchiveProps, ArchivedGroup, BatchTarget, ClientSession } from "../client/types.js";
 import {
 	activeArchiveFromMessage, activeSessionRefusal, ARCHIVE_UNGROUPED_KEY, archivedBatchTargetForGroup,
-	archivedDeleteFeedback, archivedSessionIdsInGroups, archiveTimeLabel, deriveArchivedGroups, displayTitle,
-	formatArchiveError, formatBatchFailures, formatDeleteError, formatUnarchiveError, pruneArchivedSelection,
-	sortArchivedGroups, toggleArchivedSelection, unarchivedSessionIds,
+	archivedDeleteFeedback, archivedSessionIdsInGroups, deriveArchivedGroups, displayTitle,
+	formatArchiveError, formatBatchFailures, formatDeleteError, formatUnarchiveError,
+	pruneArchivedSelection, sortArchivedGroups, toggleArchivedSelection, unarchivedSessionIds,
 } from "../client/helpers.js";
+import { createDateRangeWidget } from "./date-picker.js";
 import {
-	ICON_ARCHIVE, ICON_CHEVRON, ICON_CLOSE, ICON_COLLAPSE, ICON_FILTER, ICON_FOLDER, ICON_OPEN,
-	ICON_RESTORE, ICON_SEARCH, ICON_TRASH, ICON_WRENCH, starMarkup, svgEl,
+	ICON_ARCHIVE, ICON_CHEVRON, ICON_CLOSE, ICON_COLLAPSE, ICON_FILTER, ICON_FOLDER,
+	ICON_OPEN, ICON_RESTORE, ICON_SEARCH, ICON_TRASH, ICON_WRENCH, starMarkup, svgEl,
 } from "./icons.js";
 import { appendHighlightedText } from "./markdown-view.js";
-import { createDateRangeWidget } from "./date-picker.js";
 import { createPreviewPane } from "./preview-pane.js";
 import { createGpuVirtualList } from "./virtual-list.js";
 
@@ -36,6 +36,24 @@ export function formatBytes(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;
 	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
 	return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatCompactTime(ts: number, t: Translate): string {
+	if (!Number.isFinite(ts) || ts <= 0) return "";
+	const now = Date.now();
+	const diffMs = Math.max(0, now - ts);
+	const isZh = t("locale.language") === "zh";
+	const mins = Math.floor(diffMs / 60_000);
+	if (mins < 1) return isZh ? "刚刚" : "now";
+	if (mins < 60) return isZh ? `${mins}分钟` : `${mins}m`;
+	const hours = Math.floor(mins / 60);
+	if (hours < 24) return isZh ? `${hours}小时` : `${hours}h`;
+	const days = Math.floor(hours / 24);
+	if (days < 30) return isZh ? `${days}天` : `${days}d`;
+	const d = new Date(ts);
+	const mm = String(d.getMonth() + 1).padStart(2, "0");
+	const dd = String(d.getDate()).padStart(2, "0");
+	return d.getFullYear() === new Date(now).getFullYear() ? `${mm}-${dd}` : `${d.getFullYear()}-${mm}-${dd}`;
 }
 
 export function buildWorkbenchRows(
@@ -61,6 +79,8 @@ export interface WorkbenchInstance {
 	destroy(): void;
 }
 
+type ActiveTab = "unarchived" | "archived" | "favorites";
+
 type ConfirmModalState =
 	| { kind: "delete-session"; session: ClientSession }
 	| { kind: "delete-batch"; target: BatchTarget; title: string; desc: string; confirmLabel: string }
@@ -76,13 +96,15 @@ export function mountArchiveWorkbench(
 	const vs = props.viewState ?? {};
 	const surface: "main" | "settings" = props.fromSidebar ? "main" : "settings";
 
-	// State (plain local mutable state + direct targeted DOM sync = zero React overhead)
-	let tab: "archived" | "unarchived" = vs.archiveTab === "unarchived" ? "unarchived" : "archived";
+	const initialArchivedCount = props.workspaceStore.getSnapshot().archivedSessionIds.length;
+	let tab: ActiveTab =
+		vs.archiveTab === "archived" || vs.archiveTab === "unarchived" || vs.archiveTab === "favorites"
+			? vs.archiveTab
+			: (initialArchivedCount > 0 ? "archived" : "unarchived");
 	let query = vs.query ?? "";
 	let project = vs.project ?? "";
 	let sortBy = vs.sortBy ?? (tab === "archived" ? "archived" : "updated");
 	let searchScope: "titleOnly" | "titleAndContent" = vs.searchScope === "titleOnly" ? "titleOnly" : "titleAndContent";
-	let favoritesOnly = vs.favoritesOnly === true;
 	let dateFrom = vs.dateFrom ?? "";
 	let dateTo = vs.dateTo ?? "";
 	let filtersOpen = vs.filtersOpen === true;
@@ -124,79 +146,19 @@ export function mountArchiveWorkbench(
 	let flatVisibleSessionIds: string[] = [];
 	let destroyed = false;
 
-	// Build stable DOM shell once
+	// Root container
 	const root = document.createElement("div");
 	root.className = "dsham_wb";
 
-	// Header
+	// 1. Minimal Single-Line Header (Scheme 4)
 	const head = document.createElement("header");
 	head.className = "dsham_wb_head";
-	const brand = document.createElement("div");
-	brand.className = "dsham_wb_brand";
-	const emblem = document.createElement("div");
-	emblem.className = "dsham_wb_emblem";
-	emblem.appendChild(svgEl(ICON_ARCHIVE));
-	const titleWrap = document.createElement("div");
-	titleWrap.className = "dsham_wb_titleWrap";
 	const titleEl = document.createElement("h2");
 	titleEl.className = "dsham_wb_title";
-	const subEl = document.createElement("p");
-	subEl.className = "dsham_wb_sub";
-	titleWrap.append(titleEl, subEl);
-	brand.append(emblem, titleWrap);
 
 	const headRight = document.createElement("div");
 	headRight.className = "dsham_wb_headRight";
-	const tabsEl = document.createElement("div");
-	tabsEl.className = "dsham_wb_tabs";
-	tabsEl.setAttribute("role", "tablist");
-	const tabIndicator = document.createElement("span");
-	tabIndicator.className = "dsham_wb_tabIndicator";
-	tabIndicator.setAttribute("aria-hidden", "true");
-	const archivedTabBtn = document.createElement("button");
-	archivedTabBtn.type = "button";
-	archivedTabBtn.className = "dsham_wb_tab";
-	archivedTabBtn.setAttribute("role", "tab");
-	const archivedTabLabel = document.createElement("span");
-	const archivedTabBadge = document.createElement("span");
-	archivedTabBadge.className = "dsham_wb_badge";
-	archivedTabBtn.append(archivedTabLabel, archivedTabBadge);
 
-	const unarchivedTabBtn = document.createElement("button");
-	unarchivedTabBtn.type = "button";
-	unarchivedTabBtn.className = "dsham_wb_tab";
-	unarchivedTabBtn.setAttribute("role", "tab");
-	const unarchivedTabLabel = document.createElement("span");
-	const unarchivedTabBadge = document.createElement("span");
-	unarchivedTabBadge.className = "dsham_wb_badge";
-	unarchivedTabBtn.append(unarchivedTabLabel, unarchivedTabBadge);
-	tabsEl.append(tabIndicator, archivedTabBtn, unarchivedTabBtn);
-
-	const maintBtn = document.createElement("button");
-	maintBtn.type = "button";
-	maintBtn.className = "dsham_btn";
-	const maintDot = document.createElement("span");
-	maintDot.className = "dsham_dot";
-	maintDot.hidden = true;
-	const maintLabel = document.createElement("span");
-	maintBtn.append(svgEl(ICON_WRENCH), maintLabel, maintDot);
-
-	headRight.append(tabsEl, maintBtn);
-	head.append(brand, headRight);
-
-	// Split Body
-	const body = document.createElement("div");
-	body.className = "dsham_wb_body";
-
-	// Left Column
-	const leftCol = document.createElement("div");
-	leftCol.className = "dsham_wb_left";
-
-	const controls = document.createElement("div");
-	controls.className = "dsham_wb_controls";
-
-	const searchRow = document.createElement("div");
-	searchRow.className = "dsham_wb_searchRow";
 	const searchBox = document.createElement("div");
 	searchBox.className = "dsham_wb_searchBox";
 	const searchInput = document.createElement("input");
@@ -213,23 +175,60 @@ export function mountArchiveWorkbench(
 	clearQueryBtn.hidden = !query;
 	searchBox.append(svgEl(ICON_SEARCH), searchInput, kbdHint, clearQueryBtn);
 
-	const favQuickBtn = document.createElement("button");
-	favQuickBtn.type = "button";
-	favQuickBtn.className = "dsham_btn is-icon";
 	const filterToggleBtn = document.createElement("button");
 	filterToggleBtn.type = "button";
-	filterToggleBtn.className = "dsham_btn";
-	const filterLabel = document.createElement("span");
-	const filterCount = document.createElement("span");
-	filterCount.className = "dsham_wb_badge";
-	filterCount.hidden = true;
-	filterToggleBtn.append(svgEl(ICON_FILTER), filterLabel, filterCount);
+	filterToggleBtn.className = "dsham_btn is-icon is-ghost";
+	const filterDot = document.createElement("span");
+	filterDot.className = "dsham_dot";
+	filterDot.hidden = true;
+	filterToggleBtn.append(svgEl(ICON_FILTER), filterDot);
 
 	const foldAllBtn = document.createElement("button");
 	foldAllBtn.type = "button";
-	foldAllBtn.className = "dsham_btn is-icon";
+	foldAllBtn.className = "dsham_btn is-icon is-ghost";
 	foldAllBtn.appendChild(svgEl(ICON_COLLAPSE));
-	searchRow.append(searchBox, favQuickBtn, filterToggleBtn, foldAllBtn);
+
+	const maintBtn = document.createElement("button");
+	maintBtn.type = "button";
+	maintBtn.className = "dsham_btn is-icon is-ghost";
+	const maintDot = document.createElement("span");
+	maintDot.className = "dsham_dot";
+	maintDot.hidden = true;
+	maintBtn.append(svgEl(ICON_WRENCH), maintDot);
+
+	headRight.append(searchBox, filterToggleBtn, foldAllBtn, maintBtn);
+	head.append(titleEl, headRight);
+
+	// 2. Clean 3 Underline Tabs (未归档 / 已归档 / 星标收藏)
+	const tabsEl = document.createElement("div");
+	tabsEl.className = "dsham_wb_tabs";
+	tabsEl.setAttribute("role", "tablist");
+
+	const makeTabBtn = (key: ActiveTab) => {
+		const btn = document.createElement("button");
+		btn.type = "button";
+		btn.className = "dsham_wb_tab";
+		btn.setAttribute("role", "tab");
+		btn.dataset.tabKey = key;
+		const label = document.createElement("span");
+		const count = document.createElement("span");
+		count.className = "dsham_wb_tabCount";
+		btn.append(label, count);
+		return { btn, label, count };
+	};
+	const unarchivedTab = makeTabBtn("unarchived");
+	const archivedTab = makeTabBtn("archived");
+	const favoritesTab = makeTabBtn("favorites");
+	const tabIndicator = document.createElement("span");
+	tabIndicator.className = "dsham_wb_tabIndicator";
+	tabIndicator.setAttribute("aria-hidden", "true");
+	tabsEl.append(unarchivedTab.btn, archivedTab.btn, favoritesTab.btn, tabIndicator);
+
+	// 3. Body (Frameless Left Accordion + Drill-down / Split Preview)
+	const body = document.createElement("div");
+	body.className = "dsham_wb_body";
+	const leftCol = document.createElement("div");
+	leftCol.className = "dsham_wb_left";
 
 	const chipsRow = document.createElement("div");
 	chipsRow.className = "dsham_wb_chips";
@@ -284,7 +283,7 @@ export function mountArchiveWorkbench(
 	dateField.append(dateLabel, dateWidget.element);
 	filtersPanel.append(projectField, sortField, scopeField, dateField);
 
-	// Idle Organizer bar (Unarchived tab)
+	// Idle Organizer Strip — strictly inside Unarchived tab ONLY
 	const idleBar = document.createElement("div");
 	idleBar.className = "dsham_wb_idle";
 	const idleLeft = document.createElement("div");
@@ -307,12 +306,20 @@ export function mountArchiveWorkbench(
 	idleInput.max = "36500";
 	idleInput.value = String(idleDays);
 	idleLeft.append(idleLabel, ...idlePresetBtns, idleInput);
+
+	const idleRight = document.createElement("div");
+	idleRight.style.display = "flex";
+	idleRight.style.alignItems = "center";
+	idleRight.style.gap = "6px";
+	const idleUndoBtn = document.createElement("button");
+	idleUndoBtn.type = "button";
+	idleUndoBtn.className = "dsham_btn is-sm is-ghost";
+	idleUndoBtn.hidden = true;
 	const idlePreviewBtn = document.createElement("button");
 	idlePreviewBtn.type = "button";
-	idlePreviewBtn.className = "dsham_btn is-sm is-primary";
-	idleBar.append(idleLeft, idlePreviewBtn);
-
-	controls.append(searchRow, chipsRow, filtersPanel, idleBar);
+	idlePreviewBtn.className = "dsham_btn is-sm";
+	idleRight.append(idleUndoBtn, idlePreviewBtn);
+	idleBar.append(idleLeft, idleRight);
 
 	// Status Banners
 	const searchBanner = document.createElement("div");
@@ -322,9 +329,18 @@ export function mountArchiveWorkbench(
 	noticeBanner.className = "dsham_banner";
 	noticeBanner.hidden = true;
 
-	// Selection Bar
+	// Virtual List Viewport (Frameless)
+	const vlistEl = document.createElement("div");
+	vlistEl.className = "dsham_vlist";
+	const emptyEl = document.createElement("div");
+	emptyEl.className = "dsham_empty";
+	emptyEl.hidden = true;
+	vlistEl.appendChild(emptyEl);
+
+	// Dedicated Full-Width Light Bottom Selection Bar (Normal readable 13.5px text & 32px buttons; hidden when 0 selected)
 	const selBar = document.createElement("div");
 	selBar.className = "dsham_selBar";
+	selBar.hidden = true;
 	const selLeft = document.createElement("div");
 	selLeft.className = "dsham_selLeft";
 	const selAllLabel = document.createElement("label");
@@ -334,25 +350,17 @@ export function mountArchiveWorkbench(
 	selAllChk.className = "dsham_chk";
 	const selAllText = document.createElement("span");
 	selAllLabel.append(selAllChk, selAllText);
-	const resultMeta = document.createElement("span");
-	resultMeta.className = "dsham_countMeta";
-	selLeft.append(selAllLabel, resultMeta);
-
+	const selHiddenHint = document.createElement("span");
+	selHiddenHint.className = "dsham_selHint";
+	selHiddenHint.hidden = true;
+	selLeft.append(selAllLabel, selHiddenHint);
 	const selRight = document.createElement("div");
 	selRight.className = "dsham_selRight";
 	selBar.append(selLeft, selRight);
 
-	// Virtual List Viewport
-	const vlistEl = document.createElement("div");
-	vlistEl.className = "dsham_vlist";
-	const emptyEl = document.createElement("div");
-	emptyEl.className = "dsham_empty";
-	emptyEl.hidden = true;
-	vlistEl.appendChild(emptyEl);
+	leftCol.append(head, tabsEl, chipsRow, filtersPanel, idleBar, searchBanner, noticeBanner, vlistEl, selBar);
 
-	leftCol.append(controls, searchBanner, noticeBanner, selBar, vlistEl);
-
-	// Right Preview Pane
+	// Right Preview / Drill-down Pane
 	const previewPane = createPreviewPane(props.t, {
 		loadPreview: (input, archived) => {
 			if (archived) return props.previewArchivedSession(input);
@@ -401,7 +409,7 @@ export function mountArchiveWorkbench(
 	dlgBox.setAttribute("aria-modal", "true");
 	dlgOverlay.appendChild(dlgBox);
 
-	root.append(head, body, dlgOverlay);
+	root.append(body, dlgOverlay);
 	container.replaceChildren(root);
 
 	const persistViewState = () => {
@@ -411,7 +419,6 @@ export function mountArchiveWorkbench(
 		props.viewState.project = project;
 		props.viewState.sortBy = sortBy;
 		props.viewState.searchScope = searchScope;
-		props.viewState.favoritesOnly = favoritesOnly;
 		props.viewState.dateFrom = dateFrom;
 		props.viewState.dateTo = dateTo;
 		props.viewState.filtersOpen = filtersOpen;
@@ -429,10 +436,19 @@ export function mountArchiveWorkbench(
 		return { ws, sess };
 	};
 
-	const getTabBaseSessionIds = (which: "archived" | "unarchived") => {
+	const getTabBaseSessionIds = (which: ActiveTab) => {
 		const { ws, sess } = getSnapshots();
-		if (which === "archived") return ws.archivedSessionIds.filter((id) => { const s = sess.byId[id]; return s && s.origin !== "subagent"; });
-		return unarchivedSessionIds(sess.byId, ws.archivedSessionIds);
+		if (which === "archived") {
+			return ws.archivedSessionIds.filter((id) => { const s = sess.byId[id]; return s && s.origin !== "subagent"; });
+		}
+		if (which === "unarchived") {
+			return unarchivedSessionIds(sess.byId, ws.archivedSessionIds);
+		}
+		// favorites: all non-subagent, non-blank favorited sessions across archived & active
+		return [...favoriteIds].filter((id) => {
+			const s = sess.byId[id];
+			return Boolean(s && s.origin !== "subagent" && !s.blank);
+		});
 	};
 
 	const getIdleCandidateSessions = (): ClientSession[] => {
@@ -449,27 +465,30 @@ export function mountArchiveWorkbench(
 		const s = sess.byId[sessionId];
 		if (!s) return;
 		const idx = flatVisibleSessionIds.indexOf(sessionId);
+		const isArchived = ws.archivedSessionIds.includes(sessionId);
 		previewPane.open(
-			{ id: sessionId, title: displayTitle(s, props.t), archived: ws.archivedSessionIds.includes(sessionId) },
-			query.trim(),
+			{ id: sessionId, title: displayTitle(s, props.t), archived: isArchived },
+			query,
 			{ hasPrev: idx > 0, hasNext: idx >= 0 && idx < flatVisibleSessionIds.length - 1 },
 		);
-		vlist.scrollToKey(`s:${sessionId}`);
 		vlist.refreshVisible();
 	};
 
 	const toggleFavorite = async (sessionId: string) => {
 		if (favoritePending.has(sessionId)) return;
-		const nextFav = !favoriteIds.has(sessionId);
+		const next = !favoriteIds.has(sessionId);
 		favoritePending.add(sessionId);
-		if (nextFav) favoriteIds.add(sessionId); else favoriteIds.delete(sessionId);
-		vlist.refreshVisible();
+		if (next) favoriteIds.add(sessionId); else favoriteIds.delete(sessionId);
+		recomputeAndRender();
 		try {
-			const res = await props.setSessionFavorite({ sessionId, favorite: nextFav });
+			if (props.favoriteSync) {
+				await props.favoriteSync.adopt([...favoriteIds]);
+			}
+			const res = await props.setSessionFavorite({ sessionId, favorite: next });
 			favoriteIds = new Set(res.favoriteSessionIds);
 			props.favoriteSync?.adopt(res.favoriteSessionIds);
 		} catch (err) {
-			if (nextFav) favoriteIds.delete(sessionId); else favoriteIds.add(sessionId);
+			if (next) favoriteIds.delete(sessionId); else favoriteIds.add(sessionId);
 			setNotice("error", errorMessage(err));
 		} finally {
 			favoritePending.delete(sessionId);
@@ -477,11 +496,20 @@ export function mountArchiveWorkbench(
 		}
 	};
 
-	// GPU Virtual List
+	const positionTabIndicator = () => {
+		const activeBtn = tab === "unarchived" ? unarchivedTab.btn : tab === "archived" ? archivedTab.btn : favoritesTab.btn;
+		const w = activeBtn.offsetWidth;
+		const x = activeBtn.offsetLeft;
+		if (w > 0) {
+			tabIndicator.style.width = `${w}px`;
+			tabIndicator.style.transform = `translate3d(${x}px,0,0)`;
+		}
+	};
+
 	const vlist = createGpuVirtualList<WorkbenchRow>({
 		viewport: vlistEl,
 		getKey: (row) => row.key,
-		getHeight: (row) => (row.kind === "group" ? 36 : row.hit?.snippet ? 76 : 56),
+		getHeight: (row) => (row.kind === "group" ? 38 : row.hit?.snippet ? 58 : 40),
 		onScrollTop: (top) => {
 			if (!props.viewState) return;
 			props.viewState.scrollPositions ??= {};
@@ -499,13 +527,14 @@ export function mountArchiveWorkbench(
 				toggle.className = "dsham_vgroup_toggle";
 				toggle.setAttribute("aria-expanded", String(row.open));
 				const chev = svgEl(ICON_CHEVRON, "dsham_vgroup_chev");
+				const folder = svgEl(ICON_FOLDER, "dsham_vgroup_folder");
 				const title = document.createElement("span");
 				title.className = "dsham_vgroup_title";
 				title.textContent = row.group.title;
 				const cnt = document.createElement("span");
 				cnt.className = "dsham_vgroup_cnt";
 				cnt.textContent = String(row.group.sessions.length);
-				toggle.append(chev, svgEl(ICON_FOLDER), title, cnt);
+				toggle.append(chev, folder, title, cnt);
 				toggle.addEventListener("click", () => {
 					if (collapsed.has(row.group.key)) collapsed.delete(row.group.key);
 					else collapsed.add(row.group.key);
@@ -515,20 +544,36 @@ export function mountArchiveWorkbench(
 
 				const acts = document.createElement("div");
 				acts.className = "dsham_vgroup_acts";
+
+				const selGroupBtn = document.createElement("button");
+				selGroupBtn.type = "button";
+				selGroupBtn.className = "dsham_textAct";
+				selGroupBtn.textContent = props.t("archives.selectGroup");
+				selGroupBtn.addEventListener("click", (ev) => {
+					ev.stopPropagation();
+					const ids = row.group.sessions.map((s) => s.id);
+					const allIn = ids.every((id) => selectedIds.includes(id));
+					selectedIds = toggleArchivedSelection(selectedIds, ids, !allIn);
+					syncSelectionBar();
+					vlist.refreshVisible();
+				});
+				acts.appendChild(selGroupBtn);
+
 				if (tab === "archived") {
 					const restoreAll = document.createElement("button");
 					restoreAll.type = "button";
-					restoreAll.className = "dsham_btn is-sm is-ghost";
+					restoreAll.className = "dsham_textAct";
+					restoreAll.textContent = props.t("archives.restoreGroupShort");
 					restoreAll.title = row.group.key === ARCHIVE_UNGROUPED_KEY ? props.t("archives.restoreUngrouped") : props.t("archives.restoreProject");
-					restoreAll.appendChild(svgEl(ICON_RESTORE));
-					restoreAll.addEventListener("click", () => void runBatchRestore(archivedBatchTargetForGroup(row.group.key)));
+					restoreAll.addEventListener("click", (ev) => { ev.stopPropagation(); void runBatchRestore(archivedBatchTargetForGroup(row.group.key)); });
 
 					const delAll = document.createElement("button");
 					delAll.type = "button";
-					delAll.className = "dsham_btn is-sm is-ghost";
+					delAll.className = "dsham_textAct is-danger";
+					delAll.textContent = props.t("archives.deleteSelectionShort");
 					delAll.title = row.group.key === ARCHIVE_UNGROUPED_KEY ? props.t("archives.deleteUngrouped") : props.t("archives.deleteProject");
-					delAll.appendChild(svgEl(ICON_TRASH));
-					delAll.addEventListener("click", () => {
+					delAll.addEventListener("click", (ev) => {
+						ev.stopPropagation();
 						const isUngrouped = row.group.key === ARCHIVE_UNGROUPED_KEY;
 						openModal({
 							kind: "delete-batch",
@@ -541,13 +586,14 @@ export function mountArchiveWorkbench(
 						});
 					});
 					acts.append(restoreAll, delAll);
-				} else {
+				} else if (tab === "unarchived") {
 					const archAll = document.createElement("button");
 					archAll.type = "button";
-					archAll.className = "dsham_btn is-sm is-ghost";
+					archAll.className = "dsham_textAct";
+					archAll.textContent = props.t("archives.archiveGroupShort");
 					archAll.title = row.group.key === ARCHIVE_UNGROUPED_KEY ? props.t("archives.archiveUngrouped") : props.t("archives.archiveProject");
-					archAll.appendChild(svgEl(ICON_ARCHIVE));
-					archAll.addEventListener("click", () => {
+					archAll.addEventListener("click", (ev) => {
+						ev.stopPropagation();
 						const ids = row.group.sessions.map((s) => s.id);
 						const isUngrouped = row.group.key === ARCHIVE_UNGROUPED_KEY;
 						openModal({
@@ -566,21 +612,23 @@ export function mountArchiveWorkbench(
 				return el;
 			}
 
-			// Session row
+			// Session row (Sidebar-style indented)
 			const { session, hit } = row;
+			const { ws } = getSnapshots();
+			const isArchived = ws.archivedSessionIds.includes(session.id);
 			const el = existing ?? document.createElement("div");
 			el.className = "dsham_vrow dsham_srow";
 			const isSelected = selectedIds.includes(session.id);
 			const isActive = previewPane.getSessionId() === session.id;
 			const isFav = favoriteIds.has(session.id);
 			el.dataset.active = String(isActive);
-			el.dataset.fav = String(isFav);
+			el.dataset.checked = String(isSelected);
 			el.dataset.sessionId = session.id;
 			el.replaceChildren();
 
 			const chk = document.createElement("input");
 			chk.type = "checkbox";
-			chk.className = "dsham_chk";
+			chk.className = "dsham_srow_chk";
 			chk.checked = isSelected;
 			chk.setAttribute("aria-label", props.t("archives.selectSession", { name: displayTitle(session, props.t) }));
 			chk.addEventListener("click", (ev) => {
@@ -608,11 +656,6 @@ export function mountArchiveWorkbench(
 				hb.textContent = props.t("discovery.hitCount", { n: hit.hitCount });
 				top.appendChild(hb);
 			}
-			const timeSpan = document.createElement("span");
-			timeSpan.className = "dsham_srow_time";
-			const ts = sortBy === "created" ? (createdAtById[session.id] ?? Number(session.createdAt) ?? session.updatedAt) : session.updatedAt;
-			if (Number.isFinite(ts)) timeSpan.textContent = archiveTimeLabel(Number(ts), props.t);
-			top.appendChild(timeSpan);
 			main.appendChild(top);
 
 			if (hit?.snippet) {
@@ -647,10 +690,9 @@ export function mountArchiveWorkbench(
 					() => !destroyed,
 				).then(() => props.close?.()).catch((err) => setNotice("error", formatArchiveNavigationError(err, props.t)));
 			});
-
 			acts.append(starBtn, openBtn);
 
-			if (tab === "archived") {
+			if (isArchived) {
 				const restBtn = document.createElement("button");
 				restBtn.type = "button";
 				restBtn.className = "dsham_btn is-sm is-icon is-ghost";
@@ -675,15 +717,24 @@ export function mountArchiveWorkbench(
 				archBtn.className = "dsham_btn is-sm is-icon is-ghost";
 				archBtn.title = props.t("archives.archiveSelected");
 				archBtn.appendChild(svgEl(ICON_ARCHIVE));
-				archBtn.addEventListener("click", (ev) => {
-					ev.stopPropagation();
-					void archiveSingleSession(session);
-				});
+				archBtn.addEventListener("click", (ev) => { ev.stopPropagation(); void archiveSingleSession(session); });
 				acts.appendChild(archBtn);
 			}
 
+			const timeSpan = document.createElement("span");
+			timeSpan.className = "dsham_srow_time";
+			const ts = sortBy === "created" ? (createdAtById[session.id] ?? Number(session.createdAt) ?? session.updatedAt) : session.updatedAt;
+			if (Number.isFinite(ts)) timeSpan.textContent = formatCompactTime(Number(ts), props.t);
+
 			el.onclick = () => openSessionPreview(session.id);
-			el.append(chk, main, acts);
+			if (isFav && tab !== "favorites") {
+				const pinnedStar = document.createElement("span");
+				pinnedStar.className = "dsham_srow_starPinned";
+				pinnedStar.innerHTML = starMarkup(true, 13);
+				el.append(chk, main, pinnedStar, acts, timeSpan);
+			} else {
+				el.append(chk, main, acts, timeSpan);
+			}
 			return el;
 		},
 	});
@@ -700,11 +751,8 @@ export function mountArchiveWorkbench(
 			recomputeAndRender();
 		} catch (err) {
 			const active = activeSessionRefusal(err) ?? activeArchiveFromMessage(session.id, errorMessage(err));
-			if (active && props.archiveSession) {
-				openModal({ kind: "stop-archive", session, kinds: active.kinds });
-			} else {
-				setNotice("error", formatArchiveError(err, props.t));
-			}
+			if (active && props.archiveSession) openModal({ kind: "stop-archive", session, kinds: active.kinds });
+			else setNotice("error", formatArchiveError(err, props.t));
 		}
 	};
 
@@ -828,36 +876,41 @@ export function mountArchiveWorkbench(
 		searchDebounce = setTimeout(() => { searchDebounce = null; triggerContentSearch(); }, 180);
 	};
 
-	// Rendering sections
 	const renderHeader = () => {
 		titleEl.textContent = props.t("archives.title");
-		subEl.textContent = props.t("archives.description");
-		tabsEl.dataset.tab = tab;
-		archivedTabBtn.setAttribute("aria-selected", String(tab === "archived"));
-		unarchivedTabBtn.setAttribute("aria-selected", String(tab === "unarchived"));
-		archivedTabLabel.textContent = props.t("archives.tab.archived");
-		unarchivedTabLabel.textContent = props.t("archives.tab.unarchived");
-		archivedTabBadge.textContent = String(getTabBaseSessionIds("archived").length);
-		unarchivedTabBadge.textContent = String(getTabBaseSessionIds("unarchived").length);
-		maintLabel.textContent = props.t("organizer.tools");
+		unarchivedTab.btn.setAttribute("aria-selected", String(tab === "unarchived"));
+		archivedTab.btn.setAttribute("aria-selected", String(tab === "archived"));
+		favoritesTab.btn.setAttribute("aria-selected", String(tab === "favorites"));
+
+		unarchivedTab.label.textContent = props.t("archives.tab.unarchived");
+		archivedTab.label.textContent = props.t("archives.tab.archived");
+		favoritesTab.label.textContent = props.t("archives.tab.favorites");
+
+		unarchivedTab.count.textContent = String(getTabBaseSessionIds("unarchived").length);
+		archivedTab.count.textContent = String(getTabBaseSessionIds("archived").length);
+		favoritesTab.count.textContent = String(getTabBaseSessionIds("favorites").length);
+
+		maintBtn.title = props.t("organizer.tools");
 		maintBtn.hidden = !props.diagnoseOrphanSubagents;
 		maintDot.hidden = !(orphanInfo && orphanInfo.count > 0);
+
+		if (typeof requestAnimationFrame === "function") requestAnimationFrame(positionTabIndicator);
+		else positionTabIndicator();
 	};
 
 	const renderControls = () => {
-		searchInput.placeholder = tab === "archived" ? props.t("archives.searchPlaceholder") : props.t("archives.searchUnarchived");
+		searchInput.placeholder = tab === "archived"
+			? props.t("archives.searchPlaceholder")
+			: tab === "unarchived"
+				? props.t("archives.searchUnarchived")
+				: props.t("discovery.searchPlaceholder");
 		clearQueryBtn.hidden = !query;
 		clearQueryBtn.setAttribute("aria-label", props.t("discovery.clearSearch"));
+		kbdHint.hidden = Boolean(query);
 
-		favQuickBtn.innerHTML = starMarkup(favoritesOnly, 15);
-		favQuickBtn.classList.toggle("is-star-on", favoritesOnly);
-		favQuickBtn.title = props.t("organizer.favoritesOnly");
-		favQuickBtn.setAttribute("aria-pressed", String(favoritesOnly));
-
-		const activeFilterCount = (project ? 1 : 0) + (dateFrom || dateTo ? 1 : 0) + (searchScope === "titleOnly" ? 1 : 0) + (favoritesOnly ? 1 : 0);
-		filterLabel.textContent = props.t("archives.filters");
-		filterCount.textContent = String(activeFilterCount);
-		filterCount.hidden = activeFilterCount === 0;
+		const activeFilterCount = (project ? 1 : 0) + (dateFrom || dateTo ? 1 : 0) + (searchScope === "titleOnly" ? 1 : 0);
+		filterToggleBtn.title = props.t("archives.filters");
+		filterDot.hidden = activeFilterCount === 0;
 		filterToggleBtn.classList.toggle("is-active", filtersOpen || activeFilterCount > 0);
 		filterToggleBtn.setAttribute("aria-expanded", String(filtersOpen));
 
@@ -865,7 +918,6 @@ export function mountArchiveWorkbench(
 		foldAllBtn.title = props.t(allCollapsed ? "archives.expandAll" : "archives.collapseAll");
 		foldAllBtn.hidden = visibleGroups.length <= 1;
 
-		// Filter drawer options
 		filtersPanel.hidden = !filtersOpen;
 		projectLabel.textContent = props.t("archives.projectFilter");
 		sortLabel.textContent = props.t("archives.sortLabel");
@@ -909,7 +961,6 @@ export function mountArchiveWorkbench(
 
 		dateWidget.sync({ from: dateFrom, to: dateTo, t: props.t });
 
-		// Collapsed active filter chips
 		chipsRow.replaceChildren();
 		if (!filtersOpen && activeFilterCount > 0) {
 			const addChip = (label: string, onRemove: () => void) => {
@@ -930,7 +981,6 @@ export function mountArchiveWorkbench(
 					: ws.items.find((w) => w.workspaceId === project)?.title ?? project;
 				addChip(title, () => { project = ""; });
 			}
-			if (favoritesOnly) addChip(props.t("organizer.favoritesOnly"), () => { favoritesOnly = false; });
 			if (searchScope === "titleOnly") addChip(props.t("discovery.titleOnly"), () => { searchScope = "titleAndContent"; triggerContentSearch(); });
 			if (dateFrom || dateTo) addChip(`${dateFrom || "…"} ~ ${dateTo || "…"}`, () => { dateFrom = ""; dateTo = ""; });
 			const clearAll = document.createElement("button");
@@ -938,7 +988,7 @@ export function mountArchiveWorkbench(
 			clearAll.className = "dsham_chip_clear";
 			clearAll.textContent = props.t("discovery.clear");
 			clearAll.addEventListener("click", () => {
-				project = ""; favoritesOnly = false; dateFrom = ""; dateTo = ""; searchScope = "titleAndContent";
+				project = ""; dateFrom = ""; dateTo = ""; searchScope = "titleAndContent";
 				persistViewState(); recomputeAndRender(); triggerContentSearch();
 			});
 			chipsRow.appendChild(clearAll);
@@ -950,42 +1000,58 @@ export function mountArchiveWorkbench(
 	};
 
 	const syncIdleBar = () => {
-		idleBar.hidden = tab !== "unarchived";
+		// 闲置整理严格归入「未归档」页签内部
+		const baseUnarchived = getTabBaseSessionIds("unarchived").length;
+		idleBar.hidden = tab !== "unarchived" || (baseUnarchived === 0 && undoBatchIds.length === 0);
 		if (idleBar.hidden) return;
 		idleLabel.textContent = props.t("organizer.idleDays");
 		for (const btn of idlePresetBtns) btn.classList.toggle("is-on", Number(btn.dataset.days) === idleDays);
-		const cands = getIdleCandidateSessions();
-		idlePreviewBtn.textContent = props.t("organizer.preview", { n: cands.length });
-		idlePreviewBtn.disabled = batchBusy || cands.length === 0;
+		const candidates = getIdleCandidateSessions();
+		idlePreviewBtn.textContent = props.t("archives.idleOrganize", { n: candidates.length });
+		idlePreviewBtn.disabled = batchBusy || candidates.length === 0;
+		idleUndoBtn.hidden = undoBatchIds.length === 0;
+		idleUndoBtn.textContent = props.t("organizer.undo", { n: undoBatchIds.length });
+		idleUndoBtn.disabled = batchBusy;
 	};
 
 	const renderSearchBanner = () => {
-		const invalidDate = !validUpdatedRange(dateFrom, dateTo);
-		if (invalidDate) {
+		searchBanner.replaceChildren();
+		const dateValid = validUpdatedRange(dateFrom, dateTo);
+		if ((dateFrom || dateTo) && !dateValid) {
 			searchBanner.hidden = false;
 			searchBanner.className = "dsham_banner is-error";
 			searchBanner.textContent = props.t("discovery.invalidDate");
 			return;
 		}
-		if (!query.trim() || searchScope !== "titleAndContent") {
+		if (!searchRunning && !searchError && searchFailures.length === 0) {
 			searchBanner.hidden = true;
 			return;
 		}
-		searchBanner.replaceChildren();
 		searchBanner.hidden = false;
-		searchBanner.className = searchError || searchFailures.length > 0 ? "dsham_banner is-warn" : "dsham_banner";
+		searchBanner.className = searchError ? "dsham_banner is-error" : searchFailures.length ? "dsham_banner is-warn" : "dsham_banner";
 		const msg = document.createElement("span");
-		if (searchRunning) msg.textContent = props.t("discovery.searching", { done: searchDone, total: searchTotal });
-		else if (searchError) msg.textContent = props.t("discovery.searchError");
-		else msg.textContent = props.t("discovery.searched", { done: searchDone, total: searchTotal }) + (searchFailures.length ? ` · ${props.t("discovery.failed", { n: searchFailures.length })}` : "");
+		msg.textContent = searchRunning
+			? props.t("discovery.searching", { done: searchDone, total: searchTotal })
+			: searchError
+				? props.t("discovery.searchError")
+				: props.t("discovery.failed", { n: searchFailures.length });
 		searchBanner.appendChild(msg);
-		if (searchError || searchFailures.length > 0) {
+		if (!searchRunning && (searchError || searchFailures.length > 0)) {
 			const retryBtn = document.createElement("button");
 			retryBtn.type = "button";
 			retryBtn.className = "dsham_btn is-sm";
 			retryBtn.textContent = props.t("discovery.retry");
-			retryBtn.addEventListener("click", () => triggerContentSearch());
+			retryBtn.addEventListener("click", triggerContentSearch);
 			searchBanner.appendChild(retryBtn);
+		}
+		if (searchRunning && searchTotal > 0) {
+			const track = document.createElement("div");
+			track.className = "dsham_progressTrack";
+			const fill = document.createElement("div");
+			fill.className = "dsham_progressFill";
+			fill.style.transform = `scaleX(${Math.min(1, searchDone / searchTotal)})`;
+			track.appendChild(fill);
+			searchBanner.appendChild(track);
 		}
 	};
 
@@ -994,67 +1060,57 @@ export function mountArchiveWorkbench(
 		if (batchProgress) {
 			noticeBanner.hidden = false;
 			noticeBanner.className = "dsham_banner";
-			const label = document.createElement("span");
-			label.textContent = `${props.t("organizer.progress")} · ${props.t("organizer.progressCount", { done: batchProgress.done, total: batchProgress.total })}`;
+			const msg = document.createElement("span");
+			msg.textContent = props.t("organizer.progressCount", { done: batchProgress.done, total: batchProgress.total });
 			const track = document.createElement("div");
 			track.className = "dsham_progressTrack";
 			const fill = document.createElement("div");
 			fill.className = "dsham_progressFill";
-			const pct = batchProgress.total > 0 ? batchProgress.done / batchProgress.total : 0;
-			fill.style.transform = `scaleX(${Math.min(1, Math.max(0, pct))})`;
+			fill.style.transform = `scaleX(${batchProgress.total > 0 ? batchProgress.done / batchProgress.total : 0})`;
 			track.appendChild(fill);
-			noticeBanner.append(label, track);
+			noticeBanner.append(msg, track);
 			return;
 		}
 		if (lastResult) {
 			noticeBanner.hidden = false;
-			noticeBanner.className = lastResult.failures.length > 0 ? "dsham_banner is-warn" : "dsham_banner is-ok";
-			const left = document.createElement("span");
-			left.textContent = props.t("organizer.result", {
+			noticeBanner.className = lastResult.failures.length ? "dsham_banner is-warn" : "dsham_banner is-ok";
+			const msg = document.createElement("span");
+			msg.textContent = props.t("organizer.result", {
 				succeeded: lastResult.succeeded.length,
 				skipped: lastResult.skipped.length,
 				failed: lastResult.failures.length,
 			});
 			const right = document.createElement("div");
-			right.className = "dsham_selRight";
-			if (undoBatchIds.length > 0 && lastResult.kind === "archive") {
-				const undoBtn = document.createElement("button");
-				undoBtn.type = "button";
-				undoBtn.className = "dsham_btn is-sm";
-				undoBtn.textContent = props.t("organizer.undo", { n: undoBatchIds.length });
-				undoBtn.addEventListener("click", () => void runOrganizerBatch("undo", [...undoBatchIds]));
-				right.appendChild(undoBtn);
-			}
+			right.style.display = "flex";
+			right.style.gap = "6px";
 			if (lastResult.remaining.length > 0) {
-				const retryBtn = document.createElement("button");
-				retryBtn.type = "button";
-				retryBtn.className = "dsham_btn is-sm";
-				retryBtn.textContent = props.t("organizer.retry", { n: lastResult.remaining.length });
-				const rem = [...lastResult.remaining];
-				const k = lastResult.kind;
-				retryBtn.addEventListener("click", () => void runOrganizerBatch(k, rem));
-				right.appendChild(retryBtn);
+				const retry = document.createElement("button");
+				retry.type = "button";
+				retry.className = "dsham_btn is-sm";
+				retry.textContent = props.t("organizer.retry", { n: lastResult.remaining.length });
+				retry.addEventListener("click", () => { if (lastResult) void runOrganizerBatch(lastResult.kind, lastResult.remaining); });
+				right.appendChild(retry);
 			}
 			const dismiss = document.createElement("button");
 			dismiss.type = "button";
-			dismiss.className = "dsham_btn is-sm is-ghost";
-			dismiss.textContent = props.t("organizer.dismiss");
+			dismiss.className = "dsham_btn is-sm is-icon is-ghost";
+			dismiss.appendChild(svgEl(ICON_CLOSE));
 			dismiss.addEventListener("click", () => { lastResult = null; renderNoticeBanner(); });
 			right.appendChild(dismiss);
-			noticeBanner.append(left, right);
+			noticeBanner.append(msg, right);
 			return;
 		}
 		if (notice) {
 			noticeBanner.hidden = false;
 			noticeBanner.className = `dsham_banner is-${notice.kind}`;
-			const txt = document.createElement("span");
-			txt.textContent = notice.text;
+			const msg = document.createElement("span");
+			msg.textContent = notice.text;
 			const close = document.createElement("button");
 			close.type = "button";
-			close.className = "dsham_btn is-sm is-ghost";
-			close.textContent = "×";
+			close.className = "dsham_btn is-sm is-icon is-ghost";
+			close.appendChild(svgEl(ICON_CLOSE));
 			close.addEventListener("click", () => { notice = null; renderNoticeBanner(); });
-			noticeBanner.append(txt, close);
+			noticeBanner.append(msg, close);
 			return;
 		}
 		noticeBanner.hidden = true;
@@ -1063,79 +1119,100 @@ export function mountArchiveWorkbench(
 	const syncSelectionBar = () => {
 		const validIds = getTabBaseSessionIds(tab);
 		selectedIds = pruneArchivedSelection(selectedIds, validIds);
-		const visSet = new Set(flatVisibleSessionIds);
-		const visSelectedCount = selectedIds.filter((id) => visSet.has(id)).length;
-		const hiddenSelected = selectedIds.length - visSelectedCount;
+		const selectedSet = new Set(selectedIds);
+		const visibleSelected = flatVisibleSessionIds.filter((id) => selectedSet.has(id)).length;
+		const hiddenCount = Math.max(0, selectedIds.length - visibleSelected);
 
-		selBar.dataset.selecting = String(selectedIds.length > 0);
-		selAllChk.disabled = flatVisibleSessionIds.length === 0;
-		selAllChk.checked = flatVisibleSessionIds.length > 0 && visSelectedCount === flatVisibleSessionIds.length;
-		selAllChk.indeterminate = visSelectedCount > 0 && visSelectedCount < flatVisibleSessionIds.length;
-		selAllText.textContent = selectedIds.length > 0
-			? props.t("archives.selectedCount", { n: selectedIds.length }) + (hiddenSelected > 0 ? ` (${props.t("archives.selectionHiddenHint", { hidden: hiddenSelected })})` : "")
-			: props.t("archives.selectAllFiltered");
-		resultMeta.textContent = props.t("archives.results", { n: flatVisibleSessionIds.length });
+		root.dataset.selecting = String(selectedIds.length > 0);
+		selBar.hidden = selectedIds.length === 0;
+		if (selBar.hidden) return;
+
+		selAllChk.disabled = batchBusy || flatVisibleSessionIds.length === 0;
+		selAllChk.checked = flatVisibleSessionIds.length > 0 && visibleSelected === flatVisibleSessionIds.length;
+		selAllChk.indeterminate = visibleSelected > 0 && visibleSelected < flatVisibleSessionIds.length;
+		selAllText.textContent = props.t("archives.selectedCount", { n: selectedIds.length });
+		selHiddenHint.hidden = hiddenCount === 0;
+		selHiddenHint.textContent = hiddenCount > 0 ? props.t("archives.selectionHiddenHint", { hidden: hiddenCount }) : "";
 
 		selRight.replaceChildren();
-		if (selectedIds.length > 0) {
-			const clearBtn = document.createElement("button");
-			clearBtn.type = "button";
-			clearBtn.className = "dsham_btn is-sm is-ghost";
-			clearBtn.textContent = props.t("archives.clearSelectionShort");
-			clearBtn.addEventListener("click", () => { selectedIds = []; selectionAnchor = null; syncSelectionBar(); vlist.refreshVisible(); });
-			selRight.appendChild(clearBtn);
+		if (tab === "archived") {
+			const restoreBtn = document.createElement("button");
+			restoreBtn.type = "button";
+			restoreBtn.className = "dsham_btn is-primary";
+			restoreBtn.disabled = batchBusy;
+			restoreBtn.textContent = props.t("archives.restore");
+			restoreBtn.addEventListener("click", () => void runBatchRestore({ scope: "sessions", sessionIds: selectedIds }));
 
-			if (tab === "archived") {
-				const restoreBtn = document.createElement("button");
-				restoreBtn.type = "button";
-				restoreBtn.className = "dsham_btn is-sm is-primary";
-				restoreBtn.textContent = props.t("archives.restore");
-				restoreBtn.disabled = batchBusy;
-				restoreBtn.addEventListener("click", () => void runBatchRestore({ scope: "sessions", sessionIds: [...selectedIds] }));
-
-				const delBtn = document.createElement("button");
-				delBtn.type = "button";
-				delBtn.className = "dsham_btn is-sm is-danger";
-				delBtn.textContent = props.t("archives.deleteSelectionShort");
-				delBtn.disabled = batchBusy;
-				delBtn.addEventListener("click", () => openModal({
-					kind: "delete-batch",
-					target: { scope: "sessions", sessionIds: [...selectedIds] },
-					title: props.t("archives.deleteSelectedTitle"),
-					desc: props.t("archives.deleteSelectedDesc", { n: selectedIds.length }),
-					confirmLabel: props.t("archives.deleteSelectedConfirm"),
-				}));
-				selRight.append(restoreBtn, delBtn);
-			} else {
-				const archBtn = document.createElement("button");
-				archBtn.type = "button";
-				archBtn.className = "dsham_btn is-sm is-primary";
-				archBtn.textContent = props.t("archives.archiveSelected");
-				archBtn.disabled = batchBusy;
-				archBtn.addEventListener("click", () => openModal({
-					kind: "archive-batch",
-					ids: [...selectedIds],
-					title: props.t("archives.archiveTitle", { n: selectedIds.length }),
-					desc: props.t("archives.archiveSelectedDesc"),
-				}));
-				selRight.appendChild(archBtn);
-			}
+			const delBtn = document.createElement("button");
+			delBtn.type = "button";
+			delBtn.className = "dsham_btn is-danger";
+			delBtn.disabled = batchBusy;
+			delBtn.textContent = props.t("archives.deleteSelectionShort");
+			delBtn.addEventListener("click", () => openModal({
+				kind: "delete-batch",
+				target: { scope: "sessions", sessionIds: selectedIds },
+				title: props.t("archives.deleteSelectedTitle"),
+				desc: props.t("archives.deleteSelectedDesc", { n: selectedIds.length }),
+				confirmLabel: props.t("archives.deleteSelectedConfirm"),
+			}));
+			selRight.append(restoreBtn, delBtn);
+		} else if (tab === "unarchived") {
+			const archBtn = document.createElement("button");
+			archBtn.type = "button";
+			archBtn.className = "dsham_btn is-primary";
+			archBtn.disabled = batchBusy;
+			archBtn.textContent = props.t("archives.archiveSelected");
+			archBtn.addEventListener("click", () => openModal({
+				kind: "archive-batch",
+				ids: selectedIds,
+				title: props.t("archives.archiveTitle", { n: selectedIds.length }),
+				desc: props.t("archives.archiveSelectedDesc"),
+			}));
+			selRight.appendChild(archBtn);
+		} else {
+			const unfavBtn = document.createElement("button");
+			unfavBtn.type = "button";
+			unfavBtn.className = "dsham_btn";
+			unfavBtn.disabled = batchBusy;
+			unfavBtn.textContent = props.t("archives.unfavoriteSelected");
+			unfavBtn.addEventListener("click", async () => {
+				const targets = [...selectedIds];
+				selectedIds = [];
+				for (const id of targets) await toggleFavorite(id);
+			});
+			selRight.appendChild(unfavBtn);
 		}
+
+		const clearBtn = document.createElement("button");
+		clearBtn.type = "button";
+		clearBtn.className = "dsham_btn is-ghost";
+		clearBtn.disabled = batchBusy;
+		clearBtn.textContent = props.t("cancel");
+		clearBtn.addEventListener("click", () => { selectedIds = []; syncSelectionBar(); vlist.refreshVisible(); });
+		selRight.appendChild(clearBtn);
 	};
 
 	const renderVirtualRows = () => {
 		const rows = buildWorkbenchRows(visibleGroups, collapsed, hitsBySession);
 		vlist.setItems(rows);
-		emptyEl.hidden = rows.length > 0;
-		if (rows.length === 0) {
-			const hasBase = getTabBaseSessionIds(tab).length > 0;
-			emptyEl.textContent = hasBase
-				? props.t("archives.emptyFiltered")
-				: props.t(tab === "archived" ? "archives.empty" : "archives.emptyUnarchived");
-		}
 		syncSelectionBar();
 		syncIdleBar();
-		// Sync active preview metadata if open
+
+		// 纯净留白空状态（零卡片、零边框、零引导按钮）
+		if (rows.length === 0) {
+			emptyEl.hidden = false;
+			const hasFilters = Boolean(query.trim() || project || dateFrom || dateTo);
+			emptyEl.textContent = hasFilters
+				? props.t("archives.emptyFiltered")
+				: tab === "archived"
+					? props.t("archives.empty")
+					: tab === "unarchived"
+						? props.t("archives.emptyUnarchived")
+						: props.t("archives.emptyFavorites");
+		} else {
+			emptyEl.hidden = true;
+		}
+
 		const curPreviewId = previewPane.getSessionId();
 		if (curPreviewId) {
 			const { ws, sess } = getSnapshots();
@@ -1143,7 +1220,7 @@ export function mountArchiveWorkbench(
 			const idx = flatVisibleSessionIds.indexOf(curPreviewId);
 			previewPane.syncMeta(
 				s ? { id: curPreviewId, title: displayTitle(s, props.t), archived: ws.archivedSessionIds.includes(curPreviewId) } : null,
-				query.trim(),
+				query,
 				{ hasPrev: idx > 0, hasNext: idx >= 0 && idx < flatVisibleSessionIds.length - 1 },
 				props.t,
 			);
@@ -1161,7 +1238,6 @@ export function mountArchiveWorkbench(
 		for (const group of rawGroups) {
 			if (project && group.key !== project) continue;
 			const sessions = group.sessions.filter((s) => {
-				if (favoritesOnly && !favoriteIds.has(s.id)) return false;
 				if ((dateFrom || dateTo) && (!dateValid || !matchesUpdatedRange(s.updatedAt, dateFrom, dateTo))) return false;
 				if (!trimmed) return true;
 				if (matchesQueryTokens(displayTitle(s, props.t), trimmed)) return true;
@@ -1184,7 +1260,6 @@ export function mountArchiveWorkbench(
 		renderNoticeBanner();
 	};
 
-	// Modal rendering
 	const openModal = (next: ConfirmModalState) => {
 		modal = next;
 		modalBusy = false;
@@ -1211,7 +1286,7 @@ export function mountArchiveWorkbench(
 		const h3 = document.createElement("h3");
 		const xBtn = document.createElement("button");
 		xBtn.type = "button";
-		xBtn.className = "dsham_btn is-icon is-ghost";
+		xBtn.className = "dsham_btn is-sm is-icon is-ghost";
 		xBtn.appendChild(svgEl(ICON_CLOSE));
 		xBtn.disabled = modalBusy;
 		xBtn.addEventListener("click", closeModal);
@@ -1345,6 +1420,7 @@ export function mountArchiveWorkbench(
 			const cp = document.createElement("p");
 			if (orphanLoading) {
 				ch.textContent = props.t("discovery.loading");
+				card.appendChild(ch);
 			} else if (orphanInfo && orphanInfo.count > 0) {
 				ch.textContent = props.t("organizer.orphanTitle", { n: orphanInfo.count });
 				cp.textContent = props.t("organizer.orphanDesc", { size: formatBytes(orphanInfo.totalSizeBytes) });
@@ -1405,17 +1481,20 @@ export function mountArchiveWorkbench(
 		}
 	};
 
-	// Event bindings
-	archivedTabBtn.addEventListener("click", () => {
-		if (tab === "archived") return;
-		tab = "archived"; sortBy = "archived"; selectedIds = []; selectionAnchor = null;
-		persistViewState(); recomputeAndRender(); triggerContentSearch();
-	});
-	unarchivedTabBtn.addEventListener("click", () => {
-		if (tab === "unarchived") return;
-		tab = "unarchived"; if (sortBy === "archived") sortBy = "updated"; selectedIds = []; selectionAnchor = null;
-		persistViewState(); recomputeAndRender(); triggerContentSearch();
-	});
+	// Tab switching
+	const switchTab = (next: ActiveTab) => {
+		if (tab === next) return;
+		tab = next;
+		sortBy = next === "archived" ? "archived" : (sortBy === "archived" ? "updated" : sortBy);
+		selectedIds = [];
+		selectionAnchor = null;
+		persistViewState();
+		recomputeAndRender();
+		triggerContentSearch();
+	};
+	unarchivedTab.btn.addEventListener("click", () => switchTab("unarchived"));
+	archivedTab.btn.addEventListener("click", () => switchTab("archived"));
+	favoritesTab.btn.addEventListener("click", () => switchTab("favorites"));
 	maintBtn.addEventListener("click", () => openModal({ kind: "maintenance" }));
 
 	searchInput.addEventListener("input", () => {
@@ -1423,16 +1502,13 @@ export function mountArchiveWorkbench(
 		persistViewState();
 		recomputeGroupsAndRows();
 		clearQueryBtn.hidden = !query;
+		kbdHint.hidden = Boolean(query);
 		scheduleSearch();
 	});
 	clearQueryBtn.addEventListener("click", () => {
 		query = ""; searchInput.value = "";
 		persistViewState(); recomputeAndRender(); triggerContentSearch();
 		searchInput.focus();
-	});
-	favQuickBtn.addEventListener("click", () => {
-		favoritesOnly = !favoritesOnly;
-		persistViewState(); recomputeAndRender();
 	});
 	filterToggleBtn.addEventListener("click", () => {
 		filtersOpen = !filtersOpen;
@@ -1469,6 +1545,9 @@ export function mountArchiveWorkbench(
 			idleDays,
 		});
 	});
+	idleUndoBtn.addEventListener("click", () => {
+		if (undoBatchIds.length) void runOrganizerBatch("undo", undoBatchIds);
+	});
 	selAllChk.addEventListener("change", () => {
 		selectedIds = toggleArchivedSelection(selectedIds, flatVisibleSessionIds, selAllChk.checked);
 		syncSelectionBar();
@@ -1499,7 +1578,12 @@ export function mountArchiveWorkbench(
 	};
 	if (typeof window !== "undefined") window.addEventListener("keydown", onKeyDown, true);
 
-	// Subscribe to host stores
+	let resizeObs: ResizeObserver | null = null;
+	if (typeof ResizeObserver !== "undefined") {
+		resizeObs = new ResizeObserver(() => positionTabIndicator());
+		resizeObs.observe(tabsEl);
+	}
+
 	let unsubWs = () => {};
 	let unsubSess = () => {};
 	let unsubFav = () => {};
@@ -1518,7 +1602,6 @@ export function mountArchiveWorkbench(
 	};
 	bindStores();
 
-	// Async hydration (favorites, createdAt metadata, orphan diagnosis)
 	if (!favoritesLoaded) {
 		void props.favoriteSessions().then((res) => {
 			if (destroyed) return;
@@ -1554,6 +1637,7 @@ export function mountArchiveWorkbench(
 			if (searchDebounce) clearTimeout(searchDebounce);
 			searchAbort?.abort();
 			if (typeof window !== "undefined") window.removeEventListener("keydown", onKeyDown, true);
+			resizeObs?.disconnect();
 			unsubWs(); unsubSess(); unsubFav();
 			dateWidget.destroy();
 			previewPane.destroy();

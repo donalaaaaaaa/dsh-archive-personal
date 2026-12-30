@@ -16,7 +16,9 @@ export const ICON_SEARCH = `<svg viewBox="0 0 16 16" width="15" height="15" fill
 
 export const ICON_FILTER = `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 3.5H13.8M4.2 8H11.8M6.4 12.5H9.6"/></svg>`;
 
-export const ICON_WRENCH = `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M10.2 2.4a3.3 3.3 0 0 0-3.8 4.4L2.6 10.6a1.4 1.4 0 1 0 2 2l3.8-3.8a3.3 3.3 0 0 0 4.4-3.8l-1.9 1.9-2-2 1.3-2.5z"/></svg>`;
+export const ICON_WRENCH = `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M9.8 2.2l4 4-6.1 6.1a2.4 2.4 0 0 1-3.4 0l-.6-.6a2.4 2.4 0 0 1 0-3.4l6.1-6.1zM6.8 5.2l4 4"/></svg>`;
+
+export const ICON_BACK = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8 10 12.5"/></svg>`;
 
 export const ICON_CHEVRON = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3.5L10 8l-4.5 4.5"/></svg>`;
 
