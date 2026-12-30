@@ -10,9 +10,9 @@
   - Updated workspace directory resolution to `environments.mainDirectory(defaultEnvironmentId)`, synced upstream `1.12.3` single-owner (`WORKSPACE_SESSION_OWNED`) transfer/rollback and `session-lifecycle` release/reattach for cross-workspace moves, and added `DeferredSessionCleanup` batch bookkeeping buffering.
 - **4 Built-in Safe Archive Agent Tools**:
   - Synced upstream `1.12.3` `archive_list`, `archive_sessions`, `archive_history`, and `archive_restore` tools with DSH permission presets, audit journal, 24h restore cooldown, and live enable/disable toggle in plugin settings.
-- **Zero-Framework GPU-Composited Pure-Light Split Workbench**:
-  - Replaced the monolithic React `archive-panel.tsx` with a minimal ~25-line slot mount bridge (`src/client/mount-bridge.ts`) + fine-grained native DOM + GPU-composited `translate3d` / `contain: strict` virtual list (zero React re-renders during typing, scrolling, selection, or preview).
-  - Pure light theme aligned with DSH host tokens; wide settings view upgrades to a split list + persistent live preview workbench, while narrow sidebar views automatically use a slide-over preview drawer.
+- **Zero-Framework GPU-Composited Pure-Light Folder-Accordion Workbench**:
+  - Replaced the monolithic React `archive-panel.tsx` with a minimal slot mount bridge (`src/client/mount-bridge.ts`) + fine-grained native DOM + GPU-composited animations and virtual list (zero React re-renders during typing, scrolling, selection, or preview).
+  - Pure light theme aligned with DSH host settings modal and sidebar rhythm: workspace folder accordion with 3 underline tabs (`Active` / `Archived` / `Starred`), idle organizer folded into `Active`, quiet whitespace empty states, and a full-width light bottom bar for bulk actions; compact panes (`< 840px`) open a full-width drill-down reader (`← Back`), while wide panes (`≥ 840px`) automatically expand into a split list + live preview workbench.
 - **Repository & Documentation Cleanup**:
   - Removed standalone `rust/` directory to focus strictly on a single cross-platform embedded DSH plugin package; reorganized `src/` cleanly into `shared/`, `host/`, `ui/`, and `client/`.
   - Consolidated documentation into modern bilingual `README.md` (Chinese) + `README.en.md` (English), removing 6 stale localized READMEs.

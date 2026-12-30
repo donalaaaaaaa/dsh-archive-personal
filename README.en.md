@@ -8,9 +8,9 @@
 
 ## Highlights
 
-- **Zero-Framework GPU-Composited Light Split Workbench**: Replaces the legacy monolithic React panel with a minimal slot bridge + fine-grained native DOM and a GPU-composited virtual list (`translate3d` + `contain: strict`). Zero React re-renders while typing, scrolling, or selecting. Pure light styling aligned with DSH host tokens.
-  - **Wide Settings View (≥ 840px)**: Split workbench with list on the left and persistent live read-only preview on the right.
-  - **Narrow / Sidebar View (< 840px)**: Compact single-column list with a smooth slide-over preview drawer.
+- **Zero-Framework GPU-Composited Light Folder-Accordion Workbench**: Replaces the legacy monolithic React panel with a minimal slot bridge + fine-grained native DOM and GPU-composited rendering (`translate3d` sliding tab indicator + virtualized list). Zero React re-renders while typing, scrolling, or selecting. Pure light styling aligned with DSH host tokens.
+  - **Workspace Folder Accordion & 3 Clean Tabs**: `Active` / `Archived` / `Starred` underline tabs with idle organizer folded into `Active`, quiet whitespace empty states, and a readable full-width light bottom bar for bulk actions.
+  - **Adaptive Reader Layout**: Settings modal and compact panes (`< 840px`) use a single-column folder list with a full-width drill-down reader (`← Back`), while wide sidebar workspaces (`≥ 840px`) automatically expand into a split list + persistent live preview pane.
 - **Multi-Term Full-Text Search & Cold Session Index**: Maintains a fingerprinted in-memory cold conversation index (`4096` sessions / `48M` code units) with fast JSONL scanning and 32-way bounded concurrency. Press `/` to search exact phrases or 2–6 keywords across turns with hit-count badges and highlighted snippets.
 - **Paginated Read-Only Preview & PKM Markdown Export**: Load earlier/later messages (preserving scroll anchor), jump between matches (`1 / N ↑ ↓`), toggle formatted vs. source view, copy individual `#seq` turns, switch sessions via `Alt+↑/↓`, and copy or export `.md` files with YAML Frontmatter.
 - **Favorites, Idle Batch Organizing & Safe Cross-Workspace Move**: Sidebar favorite stars (`Show all` / `Favorites only` / `Hide all`), `Shift+Click` range selection, `7d / 14d / 30d / 90d` idle archive previews with in-session Undo, orphan subagent cleanup, and atomic cross-workspace migration adapted for DSH 0.4 single-ownership (`WORKSPACE_SESSION_OWNED`) and `environments.mainDirectory`.
@@ -32,8 +32,8 @@ flowchart LR
     end
     subgraph Client["src/client/ + src/ui/ · Embedded Browser"]
       Bridge["client/mount-bridge.ts\nMinimal Slot Bridge"]
-      WB["ui/workbench.ts\nZero-Framework GPU Virtual List + Split UI"]
-      PV["ui/preview-pane.ts\nLive Split / Drawer Preview + MD Export"]
+      WB["ui/workbench.ts\nZero-Framework Folder Accordion + Light UI"]
+      PV["ui/preview-pane.ts\nDrill-Down / Split Preview + MD Export"]
       Menus["client/index.ts\nNative contextMenus + Stars + Settings Card"]
     end
   end

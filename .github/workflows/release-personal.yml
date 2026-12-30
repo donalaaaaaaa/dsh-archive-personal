@@ -29,8 +29,7 @@ jobs:
         run: |
           corepack enable
           pnpm install --frozen-lockfile
-          pnpm build
-          pnpm pack --ignore-scripts
+          pnpm pack
       - uses: actions/upload-artifact@v4
         with:
           name: dsh-plugin-tgz

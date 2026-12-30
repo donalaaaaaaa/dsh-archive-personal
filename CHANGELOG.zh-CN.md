@@ -11,9 +11,9 @@
   - 批量删除引入 `DeferredSessionCleanup` 记账与通知缓冲，避免批量删几十条会话时刷屏侧栏状态。
 - **内置 4 个安全归档 Agent 工具**：
   - 同步上游 `1.12.3` 的 `archive-tools` / `archive-service` / `archive-journal` / `archive-policy` / `archive-facts`，向合规主会话与定时任务按需挂载 `archive_list`、`archive_sessions`、`archive_history`、`archive_restore`，可在插件详情页实时热开关。
-- **零框架 GPU 合成纯浅色分栏工作台**：
-  - 彻底删除旧版 `archive-panel.tsx` React 大面板，仅保留 ~25 行插槽挂载桥（`src/client/mount-bridge.ts`）；内部全面改用细粒度原生 DOM + GPU 合成虚拟列表（`translate3d` + `contain: strict`），输入、滚动、多选与预览零 React 重渲染。
-  - 纯浅色主题跟随 DSH 宿主配色；宽屏设置页升级为“列表 + 右侧常驻实时预览”一体分栏工作台，窄侧栏自动切换单栏 + 滑出预览抽屉。
+- **零框架 GPU 合成纯浅色折叠目录工作台**：
+  - 彻底删除旧版 `archive-panel.tsx` React 大面板，仅保留极薄插槽挂载桥（`src/client/mount-bridge.ts`）；内部全面改用细粒度原生 DOM + GPU 合成动画与虚拟列表，输入、滚动、多选与预览零 React 重渲染。
+  - 纯浅色主题自然对齐 DSH 宿主设置弹窗与侧栏风格：按工作区文件夹折叠展示会话，`未归档` / `已归档` / `星标收藏` 三页签分离（闲置整理内嵌「未归档」、空态纯留白、批量勾选采用通栏浅色底部条）；紧凑容器（`< 840px`）支持全宽下钻只读阅读器（`← 返回`），宽容器（`≥ 840px`）自动展开左右分栏常驻预览。
 - **仓库与文档彻底瘦身**：
   - 移除独立 `rust/` 目录，回归纯粹跨平台单包 TypeScript 插件；`src/` 重组为 `shared/`、`host/`、`ui/`、`client/` 四层清晰结构。
   - 清理 6 门失步的外语 README，重构为精炼现代的中英双语文档（`README.md` + `README.en.md`）。
