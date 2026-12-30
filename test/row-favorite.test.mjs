@@ -251,8 +251,8 @@ test("P2: 并发收藏请求交错且其中一个失败时，失败回滚不得�
 
 test("侧栏收藏星标与菜单图标标准尺寸对齐为 16×16 并复用前导插槽", async () => {
 	const { readFileSync } = await import("node:fs");
-	const styles = readFileSync(fileURLToPath(new URL("../src/client-styles.ts", import.meta.url)), "utf8");
-	const { starSvg } = await import("../src/client-helpers.ts");
+	const styles = readFileSync(fileURLToPath(new URL("../src/ui/styles.ts", import.meta.url)), "utf8");
+	const { starSvg } = await import("../src/client/helpers.ts");
 	assert.match(starSvg(true), /<svg width="16" height="16" viewBox="0 0 16 16"/, "starSvg 必须输出标准 16×16 尺寸 SVG");
 	assert.doesNotMatch(starSvg(false), /width="14" height="14"/, "starSvg 不应再出现缩小的 14×14 星标尺寸");
 	assert.match(styles, /\.dsham_rowStar svg\{[^}]*width:16px;height:16px/, "CSS 中星标 SVG 必须设为 16px×16px");

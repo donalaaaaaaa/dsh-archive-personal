@@ -12,8 +12,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { Context, Service } from "@deepseek-ai/cordis";
 import { sessionDir } from "@deepseek-ai/dsh-spill-local";
 import {
@@ -27,17 +25,11 @@ import {
 	sanitizeExportFilename,
 	exportMarkdownInputSchema,
 	exportMarkdownResultSchema,
-} from "../src/archive-discovery.ts";
-import { toggleRangeSelection } from "../src/archive-experience.ts";
-import {
-	createDiscoveryTools,
-	discoveryZh,
-	discoveryEn,
-} from "../src/archive-discovery-ui.ts";
-import { createOrganizerPanel } from "../src/archive-organizer-ui.ts";
-import { registerSettingsRoutes } from "../src/index.ts";
-import { moveSessionToWorkspace } from "../src/session-move.ts";
-import { ArchiveWorkspaceRegistry } from "../lib/workspace.js";
+} from "../src/shared/discovery.ts";
+import { toggleRangeSelection } from "../src/shared/experience.ts";
+import { registerSettingsRoutes } from "../src/host/index.ts";
+import { moveSessionToWorkspace } from "../src/host/session-move.ts";
+import { ArchiveWorkspaceRegistry } from "../lib/host/workspace.js";
 
 test("v0.4.0 检索引擎：多处命中区间、Unicode 折叠展开与多关键词无序 AND 回退", () => {
 	const multi = findAllTextRanges("İ订单退款，再次订单退款😀尾", "订单退款");
@@ -354,8 +346,13 @@ test("v0.4.0 后端冷会话 LRU 缓存、未归档/已归档分页预览、Mark
 			delete: async (k) => { map.delete(k); },
 			update: async (k, fn) => { const next = fn(map.get(k)); map.set(k, next); return next; },
 		});
+		const extraTables = new Map();
 		const wsDomain = {
-			table: () => makeTable(wsMap),
+			table: (name = "workspaces") => {
+				if (name === "workspaces") return makeTable(wsMap);
+				if (!extraTables.has(name)) extraTables.set(name, makeTable(new Map()));
+				return extraTables.get(name);
+			},
 			global: { get: () => globalState, set: async (next) => { Object.assign(globalState, next); } },
 			close() {},
 		};
@@ -472,186 +469,5 @@ test("v0.4.0 后端冷会话 LRU 缓存、未归档/已归档分页预览、Mark
 		assert.ok(orphans.totalSizeBytes >= 6144, `应递归统计嵌套子目录体积，实际=${orphans.totalSizeBytes}`);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
-	}
-});
-
-test("v0.4.0 前端发现与整理 UI：多处高亮、预览向上/向下加载、Markdown 栏、闲置快捷预设与 8 语对齐", async () => {
-	// 1. SSR 渲染验证多处 <mark>、分页按钮、工具栏动作及闲置天数预设芯片
-	const discovery = createDiscoveryTools(React);
-	const highlightHtml = renderToStaticMarkup(
-		React.createElement(discovery.HighlightedText, {
-			text: "First needle and second NEEDLE in one line",
-			query: "needle",
-		}),
-	);
-	assert.equal((highlightHtml.match(/<mark>/g) ?? []).length, 2);
-
-	const previewHtml = renderToStaticMarkup(
-		React.createElement(discovery.PreviewContent, {
-			t: (key, params) => `${key}${params ? JSON.stringify(params) : ""}`,
-			onCopyMarkdown: () => {},
-			onExportMarkdown: () => {},
-			preview: {
-				target: { session: { id: "s1", title: "Demo" }, query: "needle" },
-				status: "ready",
-				loadingMore: null,
-				error: null,
-				retry() {},
-				loadEarlier() {},
-				loadLater() {},
-				value: {
-					sessionId: "s1",
-					totalMessages: 24,
-					hasEarlier: true,
-					hasLater: true,
-					messages: [
-						{ seq: 4, role: "user", text: "Find needle one and needle two", truncated: false },
-						{ seq: 5, role: "assistant", text: "Found needle three", truncated: false },
-					],
-				},
-			},
-		}),
-	);
-	assert.match(previewHtml, /dsham_previewToolbar/);
-	assert.match(previewHtml, /dsham_previewPager/);
-	assert.match(previewHtml, /discovery\.loadEarlier/);
-	assert.match(previewHtml, /discovery\.loadLater/);
-	assert.match(previewHtml, /discovery\.copyMarkdown/);
-	assert.match(previewHtml, /discovery\.exportMarkdown/);
-	assert.match(previewHtml, /discovery\.matchNav\{&quot;current&quot;:1,&quot;total&quot;:3\}/);
-
-	let pickedDays = null;
-	const OrganizerPanel = createOrganizerPanel(React);
-	const organizerTree = OrganizerPanel({
-		placement: "tools",
-		t: (k) => k,
-		archived: false,
-		busy: false,
-		ready: true,
-		days: "30",
-		onDays: (d) => { pickedDays = d; },
-		count: 5,
-		onPreview() {},
-		progress: null,
-		result: null,
-		onRetry() {},
-		undoCount: 0,
-		onUndo() {},
-		onReload() {},
-	});
-	const organizerHtml = renderToStaticMarkup(React.createElement(() => organizerTree));
-	assert.match(organizerHtml, /7d/);
-	assert.match(organizerHtml, /14d/);
-	assert.match(organizerHtml, /30d/);
-	assert.match(organizerHtml, /90d/);
-	const walk = (node) =>
-		Array.isArray(node)
-			? node.flatMap(walk)
-			: node?.props
-				? [node, ...walk(node.props.children)]
-				: [];
-	const chip7 = walk(organizerTree).find((n) => n.props?.className === "dsham_idleChip" && n.props?.children === "7d");
-	assert.ok(chip7);
-	chip7.props.onClick();
-	assert.equal(pickedDays, "7");
-
-	// 2. Hook 异步分页行为：loadEarlier 前置拼接、loadLater 后置追加且不闪烁主状态
-	const slots = [];
-	let cursor = 0;
-	let effects = [];
-	const hookReact = {
-		useState(initial) {
-			const i = cursor++;
-			slots[i] ??= { value: typeof initial === "function" ? initial() : initial };
-			return [
-				slots[i].value,
-				(next) => { slots[i].value = typeof next === "function" ? next(slots[i].value) : next; },
-			];
-		},
-		useEffect(fn, deps) {
-			const i = cursor++;
-			const prev = slots[i];
-			if (!prev || deps.some((v, j) => !Object.is(v, prev.deps[j]))) {
-				effects.push(() => { prev?.cleanup?.(); slots[i] = { deps, cleanup: fn() }; });
-			}
-		},
-		useRef(initial) { const i = cursor++; return (slots[i] ??= { current: initial }); },
-		useMemo(fn, deps) {
-			const i = cursor++;
-			if (!slots[i] || deps.some((v, j) => !Object.is(v, slots[i].deps[j]))) slots[i] = { deps, value: fn() };
-			return slots[i].value;
-		},
-		createElement: React.createElement,
-	};
-	const tools = createDiscoveryTools(hookReact);
-	// 验证 discovery 中英双语词典键集合完全一致
-	const localeEntries = Object.entries({ zh: discoveryZh, en: discoveryEn });
-	assert.equal(localeEntries.length, 2);
-	const zhKeys = Object.keys(discoveryZh).sort();
-	for (const [lang, dict] of localeEntries) {
-		assert.deepEqual(Object.keys(dict).sort(), zhKeys, `discovery.${lang} 词条键必须与 zh 严格一致`);
-	}
-
-	const calls = [];
-	const previewApi = async (input) => {
-		calls.push(input);
-		if (input.beforeSeq !== undefined) {
-			return {
-				sessionId: input.sessionId,
-				messages: [{ seq: 1, role: "user", text: "Older", truncated: false }],
-				hasEarlier: false,
-				hasLater: true,
-				totalMessages: 3,
-			};
-		}
-		if (input.afterSeq !== undefined) {
-			return {
-				sessionId: input.sessionId,
-				messages: [{ seq: 3, role: "assistant", text: "Newer", truncated: false }],
-				hasEarlier: true,
-				hasLater: false,
-				totalMessages: 3,
-			};
-		}
-		return {
-			sessionId: input.sessionId,
-			messages: [{ seq: 2, role: "assistant", text: "Middle", truncated: false }],
-			hasEarlier: true,
-			hasLater: true,
-			totalMessages: 3,
-		};
-	};
-	const renderPreview = () => {
-		cursor = 0;
-		const out = tools.useArchivePreview(previewApi, ["s1"]);
-		const pending = effects;
-		effects = [];
-		pending.forEach((fn) => fn());
-		return out;
-	};
-	const tick = () => new Promise((r) => setImmediate(r));
-	try {
-		renderPreview().open({ id: "s1" }, "");
-		renderPreview();
-		await tick();
-		let state = renderPreview();
-		assert.deepEqual(state.value.messages.map((m) => m.seq), [2]);
-
-		state.loadEarlier();
-		state = renderPreview();
-		assert.equal(state.status, "ready", "增量翻页保持 ready，不清空已有对话");
-		await tick();
-		state = renderPreview();
-		assert.deepEqual(state.value.messages.map((m) => m.seq), [1, 2]);
-		assert.equal(state.value.hasEarlier, false);
-
-		state.loadLater();
-		renderPreview();
-		await tick();
-		state = renderPreview();
-		assert.deepEqual(state.value.messages.map((m) => m.seq), [1, 2, 3]);
-		assert.equal(state.value.hasLater, false);
-	} finally {
-		slots.forEach((s) => s.cleanup?.());
 	}
 });

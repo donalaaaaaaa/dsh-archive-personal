@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openArchivedConversation, allowArchivedNavigation, ArchiveNavigationError, formatArchiveNavigationError, currentSessionId, sessionIsCurrent } from "../src/archive-experience.ts";
+import { openArchivedConversation, allowArchivedNavigation, ArchiveNavigationError, formatArchiveNavigationError, currentSessionId, sessionIsCurrent } from "../src/shared/experience.ts";
 
 test("保留信息边界容忍原始值与不可调用的快照字段", () => {
   for (const source of [{ getSnapshot: 42 }, "raw", null, undefined, {}]) {

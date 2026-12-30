@@ -1,8 +1,8 @@
 // Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { authorizeExplorerPath } from "../src/explorer-path-policy.js";
-import { revealPathInSystem } from "../src/native-explorer.js";
+import { authorizeExplorerPath } from "../src/host/explorer-path-policy.ts";
+import { revealPathInSystem } from "../src/host/native-explorer.ts";
 
 process.env.DSH_ARCHIVE_MANAGER_MOCK_EXPLORER = "1";
 
@@ -73,7 +73,7 @@ test("工作区在资源管理器中打开：优先调用原生模块，否则�
 });
 
 test("open-in-explorer HTTP 端点：拒绝未信任请求、拒绝非法路径、放行合法工作区路径", async () => {
-	const { registerSettingsRoutes, OPEN_IN_EXPLORER_ENDPOINT } = await import("../src/index.js");
+	const { registerSettingsRoutes, OPEN_IN_EXPLORER_ENDPOINT } = await import("../src/host/index.ts");
 	assert.equal(OPEN_IN_EXPLORER_ENDPOINT, "/api/local/dsh-archive-personal/open-in-explorer");
 
 	let registeredRoute = null;
@@ -95,7 +95,7 @@ test("open-in-explorer HTTP 端点：拒绝未信任请求、拒绝非法路径�
 		logger: { warn() {} },
 	};
 
-	const dispose = registerSettingsRoutes(ctx, false);
+	const dispose = registerSettingsRoutes(ctx, () => false);
 	assert.ok(registeredRoute);
 	assert.equal(registeredRoute.path, "/api/local/dsh-archive-personal/open-in-explorer");
 

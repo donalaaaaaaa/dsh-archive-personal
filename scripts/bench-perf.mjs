@@ -6,9 +6,9 @@ import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { ArchiveWorkspaceRegistry } from "../lib/workspace.js";
-import { searchArchiveBatches, matchesUpdatedRange } from "../lib/archive-discovery.js";
-import { moveSessionToWorkspace } from "../lib/session-move.js";
+import { ArchiveWorkspaceRegistry } from "../lib/host/workspace.js";
+import { searchArchiveBatches, matchesUpdatedRange } from "../lib/shared/discovery.js";
+import { moveSessionToWorkspace } from "../lib/host/session-move.js";
 
 function encodeSegment(text) {
 	return text.replace(/[^A-Za-z0-9._-]/g, (ch) => `~${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`);
@@ -323,7 +323,7 @@ async function benchOrphanDiagnosisAndClean() {
 	}
 
 	const persistence = createDiskPersistence(persistenceRoot, headerMap, fileMap);
-	const state = { workspaces: [], workspaceIds: [], archivedSessionIds: [] };
+	const state = { workspaces: [], workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] };
 	const registry = Object.create(ArchiveWorkspaceRegistry.prototype);
 	Object.assign(registry, {
 		ctx: {
@@ -455,7 +455,6 @@ function benchClientFilterLoop() {
 const results = {
 	node: process.version,
 	...(await benchSearchAndMetadata()),
-	...(await benchCacheDiagnosis()),
 	...(await benchOrphanDiagnosisAndClean()),
 	...(await benchMoveLargeSession()),
 	...benchClientFilterLoop(),

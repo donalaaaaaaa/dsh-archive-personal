@@ -1,6 +1,4 @@
-// Modified for DSH Personal Archive 0.1.0. See NOTICE.
-// 统一从 src 生成可发布的 lib，避免运行产物成为手工维护入口。
-// 先在同级暂存目录完成构建，成功后再替换，避免失败时破坏可安装产物。
+// DSH Personal Archive 1.0.0 构建脚本：从分层 src/{shared,host,ui,client} 生成原子发布的 lib/。
 import { randomUUID } from "node:crypto";
 import { access, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { build } from "esbuild";
@@ -10,15 +8,11 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sourceDirectory = join(root, "src");
 const outputDirectory = join(root, "lib");
-const stagingDirectory = join(root, `.dsh-archive-manager-build-${randomUUID()}`);
-const backupDirectory = join(root, `.dsh-archive-manager-build-backup-${randomUUID()}`);
+const stagingDirectory = join(root, `.dsh-archive-personal-build-${randomUUID()}`);
+const backupDirectory = join(root, `.dsh-archive-personal-build-backup-${randomUUID()}`);
 let previousOutputMoved = false;
 let published = false;
 
-/**
- * 被 minify 抹掉的第三方版权声明按 esbuild metafile 逐个补回文件尾部。
- * 宿主在运行时提供的模块（@deepseek-ai/*、react/react-dom 别名到 shim）不进包，也就不列入。
- */
 async function bundledLicenseNotice(metafile) {
 	const directories = new Map();
 	for (const input of Object.keys(metafile.inputs)) {
@@ -36,33 +30,37 @@ async function bundledLicenseNotice(metafile) {
 		}
 		blocks.push(`${name}\n\n${(await readFile(join(directory, file), "utf8")).trim()}`);
 	}
-	const lines = ["/*!", `Third-party notices for the ${blocks.length} packages bundled into this file.`, "", blocks.join("\n\n"), "*/"];
-	return lines.join("\n");
+	return ["/*!", `Third-party notices for the ${blocks.length} packages bundled into this file.`, "", blocks.join("\n\n"), "*/"].join("\n");
 }
 
 async function exists(path) {
-	try {
-		await access(path);
-		return true;
-	} catch {
-		return false;
-	}
+	try { await access(path); return true; } catch { return false; }
+}
+
+async function listTsFiles(dir) {
+	const entries = await readdir(dir, { withFileTypes: true });
+	return entries.filter((e) => e.isFile() && e.name.endsWith(".ts")).map((e) => join(dir, e.name));
 }
 
 try {
+	const nodeEntryPoints = [
+		...(await listTsFiles(join(sourceDirectory, "shared"))),
+		...(await listTsFiles(join(sourceDirectory, "host"))),
+	];
+
 	await build({
-		entryPoints: ["contracts.ts", "index.ts", "workspace.ts", "projcache.ts", "host-install.ts", "plugin-settings.ts", "plugin-updater.ts", "api-base.ts", "sidebar-entry.ts", "archive-experience.ts", "archive-organizer.ts", "archive-discovery.ts", "cache-rebuild.ts", "cache-rebuild-contract.ts", "cache-rebuild-client.ts", "session-move.ts", "explorer-path-policy.ts", "native-explorer.ts"].map((file) => join(sourceDirectory, file)),
+		entryPoints: nodeEntryPoints,
 		outdir: stagingDirectory,
 		outbase: sourceDirectory,
 		bundle: false,
-		banner: { js: "// DSH Personal Archive build derived from MichengAI Archive Manager. See NOTICE." },
+		banner: { js: "// DSH Personal Archive 1.0.0 build. See NOTICE." },
 		format: "esm",
 		platform: "node",
-		target: "node20"
+		target: "node22",
 	});
 
 	const clientBundle = await build({
-		entryPoints: [join(sourceDirectory, "client.ts")],
+		entryPoints: [join(sourceDirectory, "client", "index.ts")],
 		bundle: true,
 		format: "cjs",
 		platform: "browser",
@@ -75,15 +73,15 @@ try {
 		metafile: true,
 		define: { "process.env.NODE_ENV": "\"production\"" },
 		alias: {
-			react: join(sourceDirectory, "host-react-shim.ts"),
-			"react/jsx-runtime": join(sourceDirectory, "host-jsx-shim.ts"),
-			"react-dom": join(sourceDirectory, "host-react-dom-shim.ts"),
-			"react-dom/client": join(sourceDirectory, "host-react-dom-shim.ts")
-		}
+			react: join(sourceDirectory, "client", "shims", "react.ts"),
+			"react/jsx-runtime": join(sourceDirectory, "client", "shims", "jsx.ts"),
+			"react-dom": join(sourceDirectory, "client", "shims", "react-dom.ts"),
+			"react-dom/client": join(sourceDirectory, "client", "shims", "react-dom.ts"),
+		},
 	});
 	const clientSource = clientBundle.outputFiles[0].text;
 	const thirdPartyNotices = await bundledLicenseNotice(clientBundle.metafile);
-	await writeFile(join(stagingDirectory, "client.js"), `// Modified for DSH Personal Archive. See NOTICE.
+	await writeFile(join(stagingDirectory, "client.js"), `// DSH Personal Archive 1.0.0 client bundle. See NOTICE.
 window.__ModuleLoader__.load({
   id: "@local/dsh-archive-personal",
   factory: function(require) {
@@ -125,4 +123,4 @@ ${thirdPartyNotices}
 	}
 }
 
-console.log("[dsh-archive-manager] 已从 src 生成 Host 与客户端发布产物");
+console.log("[dsh-archive-personal] 已从分层 src 生成 DSH 0.4+ Host 与零框架客户端产物");

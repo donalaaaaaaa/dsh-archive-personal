@@ -6,34 +6,42 @@ import test from "node:test";
 import { Context, Service } from "@deepseek-ai/cordis";
 import { SessionProjectionCache } from "@deepseek-ai/dsh-session-projection-cache";
 import { WorkspaceRegistry } from "@deepseek-ai/dsh-workspace";
-import { apply, inject } from "../lib/host-install.js";
-import { ArchiveWorkspaceRegistry, installArchiveWorkspace } from "../src/workspace.ts";
+import { apply, inject } from "../lib/host/install.js";
+import { ArchiveWorkspaceRegistry, installArchiveWorkspace } from "../src/host/workspace.ts";
 
 function domain() {
-	const records = new Map();
 	const state = {
 		initialized: true,
 		workspaceIds: [],
 		archivedSessionIds: [],
 		pinnedSessionIds: [],
 	};
-	const table = {
-		get size() { return records.size; },
-		get: (id) => records.get(id),
-		has: (id) => records.has(id),
-		entries: () => records.entries(),
-		keys: () => records.keys(),
-		values: () => records.values(),
-		put: async (id, value) => { records.set(id, value); },
-		delete: async (id) => records.delete(id),
-		update: async (id, change) => {
-			const next = change(records.get(id));
-			records.set(id, next);
-			return next;
-		},
+	const tables = new Map();
+	const getTable = (name = "workspaces") => {
+		let table = tables.get(name);
+		if (!table) {
+			const records = new Map();
+			table = {
+				get size() { return records.size; },
+				get: (id) => records.get(id),
+				has: (id) => records.has(id),
+				entries: () => records.entries(),
+				keys: () => records.keys(),
+				values: () => records.values(),
+				put: async (id, value) => { records.set(id, value); },
+				delete: async (id) => records.delete(id),
+				update: async (id, change) => {
+					const next = change(records.get(id));
+					records.set(id, next);
+					return next;
+				},
+			};
+			tables.set(name, table);
+		}
+		return table;
 	};
 	return {
-		table: () => table,
+		table: getTable,
 		global: { get: () => state, set: async (next) => Object.assign(state, next) },
 		close() {},
 	};
@@ -156,16 +164,19 @@ test("停用安装入口后，官方工作区实例仍能创建目录", async ()
 		const officialTable = cache.table;
 		const created = await registry.create(project);
 		assert.equal(typeof created.id, "string");
-		assert.equal(registry.deleteSession, undefined);
+		const originalDeleteSession = registry.deleteSession;
+		const hadOwnDeleteSession = Object.hasOwn(registry, "deleteSession");
 
 		assert.deepEqual(inject, ["workspaceRegistry", "sessionPersistence", "typert"]);
 		const uninstall = await apply(ctx);
 		assert.equal(typeof registry.deleteSession, "function");
+		assert.notEqual(registry.deleteSession, originalDeleteSession);
 		assert.equal(cache.table, officialTable);
 		assert.equal((await registry.create(project)).id, created.id);
 
 		await uninstall();
-		assert.equal(registry.deleteSession, undefined);
+		assert.equal(registry.deleteSession, originalDeleteSession);
+		assert.equal(Object.hasOwn(registry, "deleteSession"), hadOwnDeleteSession);
 		assert.equal(cache.table, officialTable);
 		assert.equal((await registry.create(project)).id, created.id);
 		assert.equal(opened.some(name => name.startsWith("session_projcache_archive_manager")), false);

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Personal Archive",
-    "description": "Archive, restore, favorite, and permanently delete sessions, and diagnose damaged session logs.",
+    "description": "DSH 0.4 personal archive workbench: zero-framework GPU-composited light split UI, multi-term search, paginated preview, Markdown export, favorites, cross-workspace move, and safe archive Agent tools.",
     "detail": "README.en.md"
   }
 }

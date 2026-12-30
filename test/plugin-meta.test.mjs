@@ -11,14 +11,14 @@ test("插件列表元信息与 Codex UI 一样从 locale 导出", async () => {
 	assert.equal(manifest.icon, "assets/icon.svg");
 
 	const expectedReadme = {
-		"zh.json": "README.zh-CN.md",
+		"zh.json": "README.md",
 		"en.json": "README.en.md",
-		"ja.json": "README.ja.md",
-		"es.json": "README.es.md",
-		"fr.json": "README.fr.md",
-		"de.json": "README.de.md",
-		"ru.json": "README.ru.md",
-		"pt.json": "README.pt.md"
+		"ja.json": "README.en.md",
+		"es.json": "README.en.md",
+		"fr.json": "README.en.md",
+		"de.json": "README.en.md",
+		"ru.json": "README.en.md",
+		"pt.json": "README.en.md"
 	};
 
 	for (const file of ["zh.json", "en.json", "ja.json", "es.json", "fr.json", "de.json", "ru.json", "pt.json"]) {

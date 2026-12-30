@@ -123,10 +123,12 @@ test("Issue #102: computeSubmenuPosition 在矮视口+靠下触发项时不向�
 });
 
 test("Issue #102: 源码防回归断言，不再使用固定 360 常量误判越界", async () => {
-	const source = await readFile(new URL("../src/client.ts", import.meta.url), "utf8");
-	assert.ok(source.includes("computeSubmenuPosition"), "src/client.ts 必须定义并使用 computeSubmenuPosition");
+	const clientSource = await readFile(new URL("../src/client/index.ts", import.meta.url), "utf8");
+	const helpersSource = await readFile(new URL("../src/client/helpers.ts", import.meta.url), "utf8");
+	assert.ok(clientSource.includes("computeSubmenuPosition"), "src/client/index.ts 必须调用 computeSubmenuPosition");
+	assert.ok(helpersSource.includes("export function computeSubmenuPosition"), "src/client/helpers.ts 必须定义 computeSubmenuPosition");
 	assert.ok(
-		!source.includes("top + targetMaxHeight > winHeight"),
+		!clientSource.includes("top + targetMaxHeight > winHeight") && !helpersSource.includes("top + targetMaxHeight > winHeight"),
 		"源码中不得直接使用 top + targetMaxHeight > winHeight 判定越界"
 	);
 });

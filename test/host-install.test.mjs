@@ -1,6 +1,5 @@
-// 生产装配路径（cordis.patch.yml 的 archive-manager-host）自测：
-// 官方 workspace / sessionProjectionCache 保持运行，归档能力直接装到它们的实例上，
-// 并须经真实 typert registry + api-gateway 派发。停用后官方实例必须恢复原样。
+// 生产装配路径自测：官方 workspace / sessionProjectionCache 保持运行，
+// 归档能力直接装到官方实例上并经真实 typert registry + api-gateway 派发，停用后完整还原。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Context, Service } from "@deepseek-ai/cordis";
@@ -9,61 +8,68 @@ import { TypertGatewayService } from "@deepseek-ai/dsh-api-gateway";
 import { WorkspaceRegistry } from "@deepseek-ai/dsh-workspace";
 import { SessionProjectionCache } from "@deepseek-ai/dsh-session-projection-cache";
 import { remoteMethods } from "@deepseek-ai/dsh-typert-protocol";
-import { apply, inject } from "../lib/host-install.js";
+import { apply, inject } from "../lib/host/install.js";
 import { gatewayCall } from "./helpers/gateway-peer.mjs";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** 归档入口对网关暴露的全部方法；内部删除与索引清理方法不得成为 RPC。 */
+/** 归档入口对网关暴露的全部 14 个方法；内部删除与索引清理方法不得成为 RPC。 */
 const ARCHIVE_ENDPOINTS = [
 	"archivedSessionMetadata",
 	"cleanOrphanSubagents",
 	"deleteArchivedSessions",
 	"deleteSession",
 	"diagnoseOrphanSubagents",
-	"diagnoseSessionCaches",
 	"exportSessionMarkdown",
 	"favoriteSessions",
 	"moveSessionToWorkspace",
 	"previewArchivedSession",
 	"previewSession",
-	"rebuildSessionCaches",
 	"searchArchivedContent",
 	"searchSessionContent",
 	"setSessionFavorite",
 	"unarchiveSession",
 ];
 
-/** Map 支撑的存储域表 + 全局状态，满足 storage-domain 契约。 */
+/** Map 支撑的多表存储域 + 全局状态，满足 DSH 0.4 storage-domain 契约。 */
 function fakeDomain() {
-	const records = new Map();
 	const state = { initialized: true, favoriteSessionIds: [], workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] };
-	const table = {
-		get size() { return records.size; },
-		get: (id) => records.get(id),
-		has: (id) => records.has(id),
-		entries: () => records.entries(),
-		keys: () => records.keys(),
-		values: () => records.values(),
-		put: async (id, value) => { records.set(id, value); },
-		delete: async (id) => { records.delete(id); },
-		update: async (id, change) => { const next = change(records.get(id)); records.set(id, next); return next; },
+	const tables = new Map();
+	const getTable = (name = "workspaces") => {
+		let table = tables.get(name);
+		if (!table) {
+			const records = new Map();
+			table = {
+				get size() { return records.size; },
+				get: (id) => records.get(id),
+				has: (id) => records.has(id),
+				entries: () => records.entries(),
+				keys: () => records.keys(),
+				values: () => records.values(),
+				put: async (id, value) => { records.set(id, value); },
+				delete: async (id) => records.delete(id),
+				update: async (id, change) => {
+					const next = change(records.get(id));
+					records.set(id, next);
+					return next;
+				},
+			};
+			tables.set(name, table);
+		}
+		return table;
 	};
 	return {
-		table: () => table,
+		table: getTable,
 		global: { get: () => state, set: async (next) => { Object.assign(state, next); } },
 		close() {},
 	};
 }
 
-/**
- * 装配官方 workspace + 投影缓存 + 真实网关，并给出与宿主一致的插件开关。
- * `enable` 走 `ctx.plugin`，因此 `ctx.effect` 都挂在插件 fiber 上，停用即整体撤回。
- */
 async function mountOfficialHost({ fileUploads } = {}) {
 	const ctx = new Context();
 	ctx.provide("storageDomain", { open: async () => fakeDomain() });
 	ctx.provide("sessionPersistence", { list: async () => [], stat: async () => undefined });
+	ctx.provide("sessionData", { open: async () => undefined });
 	ctx.provide("sessionProjections", {});
 	ctx.provide("sessions", { list: () => [], get: () => undefined });
 	if (fileUploads !== undefined) ctx.provide("fileUploads", fileUploads);
@@ -84,7 +90,6 @@ async function mountOfficialHost({ fileUploads } = {}) {
 	new TypertGatewayService(ctx);
 	await tick();
 	assert.ok(captured, "网关必须在 /api 上注册拦截器");
-	/** 经真实网关调用一个端点，返回业务结果或稳定失败码。 */
 	const call = async (endpoint, args) => {
 		const outcome = await gatewayCall(captured.handler, endpoint, args);
 		return outcome.ok ? { ok: true, value: outcome.value } : { ok: false, code: outcome.error?.code };
@@ -115,7 +120,6 @@ test("安装入口不包装官方投影缓存写入方法，也不安装删除�
 		await fiber.dispose();
 	}
 });
-
 
 test("启用和重新启用不打开历史缓存域，也不核验会话日志", async () => {
 	const host = await mountOfficialHost();
@@ -153,14 +157,12 @@ test("归档能力经真实网关从官方 workspace 实例派发", async () => 
 	assert.equal(captured.matches("workspaceRegistry/archivedSessionMetadata"), false, "未安装时不得认领归档端点");
 
 	const fiber = await host.enable();
-	// 绑定必须落在网关比较的原始实例上，否则派发一律 gateway/binding-invalid。
 	const binding = Reflect.get(registry, "typertRemote");
 	assert.equal(Reflect.get(binding, "service"), registry);
 	assert.equal(Reflect.get(binding, "serviceKey"), "workspaceRegistry");
 	assert.equal(Reflect.get(binding, "namespace"), "workspaceRegistry");
 	assert.equal(captured.matches("workspaceRegistry/archivedSessionMetadata"), true);
 	assert.equal(captured.matches("workspaceRegistry/diagnoseOrphanSubagents"), true);
-	// 暴露面必须与子类入口一致：只有归档方法，内部方法不得成为远程端点。
 	assert.deepEqual(remoteMethods(registry).map((marker) => marker.method).sort(), ARCHIVE_ENDPOINTS);
 	for (const internal of ["removeTranscriptDirectory", "cleanSpill", "deleteDescendants", "indexHeader", "deleteSessionCore"]) {
 		assert.equal(captured.matches(`workspaceRegistry/${internal}`), false, `内部方法 ${internal} 不得成为远程端点`);
@@ -168,9 +170,6 @@ test("归档能力经真实网关从官方 workspace 实例派发", async () => 
 	assert.deepEqual(await call("workspaceRegistry/archivedSessionMetadata", {}), { ok: true, value: { items: [] } });
 	assert.deepEqual(await call("workspaceRegistry/favoriteSessions", {}), { ok: true, value: { favoriteSessionIds: [] } });
 	assert.equal((await call("workspaceRegistry/diagnoseOrphanSubagents", {})).ok, true);
-	assert.deepEqual(await call("workspaceRegistry/diagnoseSessionCaches", {}), { ok: true, value: { count: 0, items: [] } });
-	assert.equal((await call("workspaceRegistry/rebuildSessionCaches", { input: { items: "invalid" } })).ok, false);
-	assert.deepEqual(await call("workspaceRegistry/rebuildSessionCaches", { input: { items: [{ sessionId: "missing", identity: "stale" }] } }), { ok: true, value: { rebuiltSessionIds: [], skippedSessionIds: ["missing"], failures: [] } });
 	assert.deepEqual(await call("workspaceRegistry/cleanOrphanSubagents", {}), { ok: true, value: { cleanedSessionIds: [], skippedSessionIds: [], failures: [] } });
 	assert.equal((await call("workspaceRegistry/cleanOrphanSubagents", { target: { sessionIds: 123 } })).ok, false, "非法参数必须被网关干净拒绝");
 	assert.equal(cache.table, officialTable);
@@ -247,11 +246,14 @@ test("远程注册失败回滚已安装的工作区与缓存扩展", async () =>
 	const host = await mountOfficialHost();
 	const table = host.cache.table;
 	const path = host.registry.host.sessionPath;
+	const originalDeleteSession = host.registry.deleteSession;
+	const hadOwnDeleteSession = Object.hasOwn(host.registry, "deleteSession");
 	host.ctx.typert.register = () => { throw new Error("register failed"); };
 	await assert.rejects(apply(host.ctx), /register failed/);
 	assert.equal(host.cache.table, table);
 	assert.equal(host.cache.delete, undefined);
-	assert.equal(host.registry.deleteSession, undefined);
+	assert.equal(host.registry.deleteSession, originalDeleteSession);
+	assert.equal(Object.hasOwn(host.registry, "deleteSession"), hadOwnDeleteSession);
 	assert.equal(host.registry.host.sessionPath, path);
 	assert.equal(Reflect.get(host.registry, "typertRemote"), undefined);
 });
@@ -259,11 +261,52 @@ test("远程注册失败回滚已安装的工作区与缓存扩展", async () =>
 test("远程解绑失败也必须恢复工作区和缓存扩展", async () => {
 	const host = await mountOfficialHost();
 	const table = host.cache.table;
+	const originalDeleteSession = host.registry.deleteSession;
+	const hadOwnDeleteSession = Object.hasOwn(host.registry, "deleteSession");
 	host.ctx.typert.register = () => () => { throw new Error("unbind failed"); };
 	const dispose = await apply(host.ctx);
 	await assert.rejects(dispose(), /unbind failed/);
 	assert.equal(host.cache.table, table);
 	assert.equal(host.cache.delete, undefined);
-	assert.equal(host.registry.deleteSession, undefined);
+	assert.equal(host.registry.deleteSession, originalDeleteSession);
+	assert.equal(Object.hasOwn(host.registry, "deleteSession"), hadOwnDeleteSession);
 	assert.equal(Reflect.get(host.registry, "typertRemote"), undefined);
+});
+
+test("安装入口按需挂载 4 个归档 Agent 工具，支持停用重启用且不重复注册", async () => {
+	const host = await mountOfficialHost();
+	const registered = new Map();
+	const agent = {
+		id: "main-session-1",
+		session: { id: "main-session-1", header: {} },
+		ctx: {
+			tools: {
+				register(def) {
+					if (registered.has(def.name)) throw new Error(`DUPLICATE:${def.name}`);
+					registered.set(def.name, def);
+					return () => { registered.delete(def.name); };
+				},
+			},
+		},
+	};
+	host.ctx.provide("agents", { get: (id) => (id === agent.id ? agent : undefined), list: () => [agent] });
+
+	const fiber1 = await host.enable();
+	await tick();
+	assert.deepEqual([...registered.keys()].sort(), ["archive_history", "archive_list", "archive_restore", "archive_sessions"]);
+	for (const def of registered.values()) {
+		const serialized = JSON.stringify(def.parameters);
+		assert.equal(/"(minimum|maximum|minItems|maxItems)"/.test(serialized), false, `${def.name} 不应包含宿主不支持的 schema 约束`);
+	}
+
+	await fiber1.dispose();
+	await tick();
+	assert.equal(registered.size, 0, "停用后必须卸载全部 4 个归档工具");
+
+	const fiber2 = await host.enable();
+	await tick();
+	assert.deepEqual([...registered.keys()].sort(), ["archive_history", "archive_list", "archive_restore", "archive_sessions"]);
+	await fiber2.dispose();
+	await tick();
+	assert.equal(registered.size, 0);
 });

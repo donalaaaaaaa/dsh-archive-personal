@@ -297,7 +297,7 @@ test("可移动目标排除会话当前所在的工作区", () => {
 });
 
 test("源码防回归：不得重新引入一级菜单 DOM 克隆、自绘材质层或降级按钮", async () => {
-	const source = await readFile(new URL("../src/client.ts", import.meta.url), "utf8");
+	const source = await readFile(new URL("../src/client/index.ts", import.meta.url), "utf8");
 	assert.match(source, /MenuSurface/, "二级菜单必须使用宿主 MenuSurface 原语");
 	assert.match(source, /hasMoveMenuPrimitives/, "必须集中判断宿主原语是否可用");
 	const submenuRegion = source.slice(source.indexOf("function MoveSubmenu("), source.indexOf("async function apply("));
@@ -310,7 +310,7 @@ test("源码防回归：不得重新引入一级菜单 DOM 克隆、自绘材质
 	assert.doesNotMatch(source, /data-menu-material": "translucent"/, "不得硬编码宿主材质标记");
 
 	// 接线守卫：这些行为没法在无 DOM 环境里驱动，用源码断言防止被静默删掉
-	const rowRegion = source.slice(source.indexOf("function MoveSessionMenuItem("), source.indexOf("const callSettingsApi"));
+	const rowRegion = source.slice(source.indexOf("function MoveSessionMenuItem("), source.indexOf("const callLocalApi"));
 	assert.ok(rowRegion.length > 0, "必须存在 MoveSessionMenuItem 组件");
 	assert.match(rowRegion, /measured\.current\.width/, "位置重算必须沿用实测宽度，否则会退回估算值回跳");
 	assert.match(rowRegion, /addEventListener\("scroll"/, "父菜单滚动时必须有重定位监听");

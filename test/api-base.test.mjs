@@ -7,7 +7,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveApiUrl } from '../src/api-base.ts'
+import { resolveApiUrl } from '../src/shared/api-base.ts'
 
 /** 在指定页面基址下解析一次，用完恢复，避免污染其它断言。 */
 function withBase(baseURI, run) {
@@ -102,6 +102,6 @@ test('无 document 或非法 base 时安全回退', () => {
 
 test('源码出口级防回归断言', async () => {
   const { readFile } = await import('node:fs/promises')
-  const clientSource = await readFile(new URL('../src/client.ts', import.meta.url), 'utf8')
-  assert.ok(clientSource.includes('resolveApiUrl('), 'client.ts 统一通过 resolveApiUrl 解析端点')
+  const clientSource = await readFile(new URL('../src/client/index.ts', import.meta.url), 'utf8')
+  assert.ok(clientSource.includes('resolveApiUrl('), 'client/index.ts 统一通过 resolveApiUrl 解析端点')
 })

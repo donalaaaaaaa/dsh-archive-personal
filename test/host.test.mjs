@@ -26,14 +26,14 @@ import { gatewayCall } from "./helpers/gateway-peer.mjs";
 import { remoteMethods } from "@deepseek-ai/dsh-typert-protocol";
 import { DomainFacility } from "@deepseek-ai/dsh-storage-domain";
 import { sessionDir } from "@deepseek-ai/dsh-spill-local";
-import { ArchiveWorkspaceRegistry } from "../lib/workspace.js";
+import { ArchiveWorkspaceRegistry } from "../lib/host/workspace.js";
 
 const SID = (n) =>
 	`session-${String(n).padStart(5, "0")}-0000-0000-0000-000000000000`;
 const require = createRequire(import.meta.url);
 
-test("剩余宿主不再走早于 0.2.0 的投影、只读和列表回退", () => {
-	const source = readFileSync(new URL("../src/workspace.ts", import.meta.url), "utf8");
+test("剩余宿主不再走早于 0.4.0 的投影、只读和列表回退", () => {
+	const source = readFileSync(new URL("../src/host/workspace.ts", import.meta.url), "utf8");
 	assert.equal(source.includes("cache.cachedSnapshot(header, inheritedEventCount)"), false);
 	assert.equal(source.includes("persistence.readFrom"), false);
 	assert.equal(source.includes("item as Header"), false);
@@ -83,6 +83,7 @@ class FakeDomain {
 		this.globalSetError = null;
 	}
 	table(name) {
+		if (!this.tables[name]) this.tables[name] = new FakeTable();
 		return this.tables[name];
 	}
 	get global() {
@@ -422,7 +423,8 @@ test("官方改工作区时丢掉没有路径索引的归档成员", async () =>
 	});
 	const registry = await mountWorkspaceRegistry(env);
 	await registry.archiveSession(s1);
-	registry.sessionPaths.delete(s1);
+	if (registry.sessionPaths) registry.sessionPaths.delete(s1);
+	else registry.headers.delete(s1);
 	await registry.get(A).setTitle("proj-a-renamed");
 	assert.deepEqual(env.table.get(A).sessionIds, [s2]);
 });
@@ -484,7 +486,10 @@ test("running sessions use the host activity gate", async () => {
 		return [{ kind: "turn" }];
 	};
 	env.ctx.parallel = async (name, request) => {
-		if (name === "workspace/session-stop") stopped.push([name, request.sessionId]);
+		if (name === "workspace/session-stop") {
+			const ids = Array.isArray(request?.sessionIds) ? request.sessionIds : [request?.sessionId];
+			for (const id of ids) stopped.push([name, id]);
+		}
 	};
 	await assert.rejects(
 		registry.archiveSession(s1),
@@ -702,6 +707,8 @@ test("deleteSession removes transcript, archive marker, accounts, and cache row 
 		archived: [s2],
 	});
 	const registry = await mountWorkspaceRegistry(env);
+	const removed = [];
+	env.ctx.on("api-session/removed", (id) => removed.push(id));
 	// stray session s4: not accounted anywhere
 	await registry.deleteSession(s4);
 	assert.equal(
@@ -713,12 +720,10 @@ test("deleteSession removes transcript, archive marker, accounts, and cache row 
 	assert.deepEqual(env.global.archivedSessionIds, [s2]);
 	assert.deepEqual(
 		env.persistence.prepared,
-		[s4],
-		"cold deletion publishes a session removal",
+		[],
+		"DSH 0.4 冷会话删除不得调用持久化后端的 prepare(id) (#142)",
 	);
-	assert.deepEqual(env.sessions.announced, [s4]);
-	assert.deepEqual(env.sessions.detached, [s4]);
-	assert.deepEqual(env.persistence.released, [s4]);
+	assert.deepEqual(removed, [s4], "冷删除直接通过 api-session/removed 广播");
 	// accounted + archived session s2
 	await registry.deleteSession(s2);
 	assert.deepEqual(env.cacheCalls.deleted, [s4, s2]);
@@ -732,8 +737,8 @@ test("deleteSession removes transcript, archive marker, accounts, and cache row 
 		false,
 		"archived session transcript artifact removed",
 	);
-	assert.deepEqual(env.persistence.prepared, [s4, s2]);
-	assert.deepEqual(env.sessions.detached, [s4, s2]);
+	assert.deepEqual(env.persistence.prepared, []);
+	assert.deepEqual(removed, [s4, s2]);
 });
 
 // Official JSONL layout: root/project/encoded-session-id/session.jsonl[.zstd].
@@ -1341,11 +1346,19 @@ test("批量删除只为级联预取一次存储列举并清除已删索引", as
 			.filter((item) => existsSync(env.located.get(item.id)))
 			.map((header) => ({ header }));
 	};
-	const originalIndex = registry.indexHeader.bind(registry);
-	registry.indexHeader = async (header) => {
-		indexedDuring.push(header.id);
-		return originalIndex(header);
-	};
+	if (typeof registry.indexHeader === "function") {
+		const originalIndex = registry.indexHeader.bind(registry);
+		registry.indexHeader = async (header) => {
+			indexedDuring.push(header.id);
+			return originalIndex(header);
+		};
+	} else if (typeof registry.indexHeaders === "function") {
+		const originalIndexHeaders = registry.indexHeaders.bind(registry);
+		registry.indexHeaders = (headers) => {
+			for (const h of headers) indexedDuring.push(h.id);
+			return originalIndexHeaders(headers);
+		};
+	}
 
 	const result = await registry.deleteArchivedSessions({ scope: "all" });
 	assert.deepEqual(result.deletedSessionIds, [s1, s2, s3]);

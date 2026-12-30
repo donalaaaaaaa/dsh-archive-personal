@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const clientSource = readFileSync(fileURLToPath(new URL('../src/client.ts', import.meta.url)), 'utf8');
-const stylesSource = readFileSync(fileURLToPath(new URL('../src/client-styles.ts', import.meta.url)), 'utf8');
+const clientSource = readFileSync(fileURLToPath(new URL('../src/client/index.ts', import.meta.url)), 'utf8');
+const stylesSource = readFileSync(fileURLToPath(new URL('../src/ui/styles.ts', import.meta.url)), 'utf8');
 
 test('Issue 90: 星标复用前导插槽位置使用绝对定位覆盖，保证标题零偏移且前导格不增加 flex order 偏移', () => {
   assert.match(stylesSource, /\.dsham_starSlot\{[^}]*position:absolute/, '星标容器 .dsham_starSlot 必须声明 position:absolute 覆盖在前导槽位置');

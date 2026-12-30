@@ -18,7 +18,10 @@ const { SessionQueryEngine } = await import("@deepseek-ai/dsh-session-query");
 const { SessionProjectionCache } = await import(
 	"@deepseek-ai/dsh-session-projection-cache"
 );
-const { ArchiveWorkspaceRegistry } = await import("../../lib/workspace.js");
+const persistedDataPkg = await import("@deepseek-ai/dsh-session-data-persisted");
+const projectionPkg = await import("@deepseek-ai/dsh-session-projection");
+const titlePkg = await import("@deepseek-ai/dsh-session-title");
+const { ArchiveWorkspaceRegistry } = await import("../../lib/host/workspace.js");
 
 assert.equal(
 	typeof SessionPersistence.prototype.prepare,
@@ -75,30 +78,40 @@ async function setup(t, compression = "none") {
 		root: join(root, "sessions"),
 		compression,
 	});
-	const records = new Map();
+	const sessionData = ctx.get("sessionData") ?? new persistedDataPkg.PersistedSessionDataService(ctx);
+	const projections = (() => {
+		const registryInstance = new projectionPkg.SessionProjectionRegistry(ctx);
+		registryInstance.register(titlePkg.titleProjectionDefinition);
+		return registryInstance;
+	})();
 	const state = { initialized: true, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] };
-	const table = {
-		get size() {
-			return records.size;
-		},
-		get: (id) => records.get(id),
-		has: (id) => records.has(id),
-		entries: () => records.entries(),
-		keys: () => records.keys(),
-		values: () => records.values(),
-		put: async (id, value) => {
-			records.set(id, value);
-		},
-		delete: async (id) => records.delete(id),
-		update: async (id, change) => {
-			const next = change(records.get(id));
-			records.set(id, next);
-			return next;
-		},
+	const tables = new Map();
+	const getTable = (name = "workspaces") => {
+		let table = tables.get(name);
+		if (!table) {
+			const records = new Map();
+			table = {
+				get size() { return records.size; },
+				get: (id) => records.get(id),
+				has: (id) => records.has(id),
+				entries: () => records.entries(),
+				keys: () => records.keys(),
+				values: () => records.values(),
+				put: async (id, value) => { records.set(id, value); },
+				delete: async (id) => records.delete(id),
+				update: async (id, change) => {
+					const next = change(records.get(id));
+					records.set(id, next);
+					return next;
+				},
+			};
+			tables.set(name, table);
+		}
+		return table;
 	};
 	ctx.provide("storageDomain", {
 		open: async () => ({
-			table: () => table,
+			table: getTable,
 			global: {
 				get: () => state,
 				set: async (next) => Object.assign(state, next),
@@ -123,6 +136,8 @@ async function setup(t, compression = "none") {
 		cwd,
 		ctx,
 		sessions,
+		sessionData,
+		projections,
 		persistence,
 		registry,
 		query,
@@ -328,7 +343,15 @@ for (const { previousCache, seeded } of ["缺失", "无版本", "旧代际"].fla
 			calls.push("read");
 			return read.apply(this, args);
 		};
-		cache.cachedSnapshot = () => { calls.push("cachedSnapshot"); return undefined; };
+		if (typeof cache.cachedSnapshot === "function") {
+			cache.cachedSnapshot = () => { calls.push("cachedSnapshot"); return undefined; };
+		}
+		if (env.projections) {
+			env.projections.getProjectionsFromCache = () => { calls.push("getProjectionsFromCache"); return undefined; };
+		}
+		if (env.sessionData) {
+			env.sessionData.open = async () => { calls.push("sessionData.open"); throw new Error("unexpected read"); };
+		}
 		for (let attempt = 0; attempt < 2; attempt += 1) {
 			assert.deepEqual(await env.registry.archivedSessionMetadata(), {
 				items: [{ sessionId: session.id, createdAt: session.header.createdAt }],

@@ -1,56 +1,95 @@
-# DSH 个人归档
+# DSH 个人归档 (`@local/dsh-archive-personal`)
 
-在 DeepSeek Harness 的「设置 → 个人归档」中高效搜索、分页只读预览、导出 Markdown、收藏和批量整理会话。「未归档」页支持按闲置天数（含 `7d / 14d / 30d / 90d` 快捷预设）预览整理范围，确认后批量归档。要从侧栏进入，请在插件详情里将「入口展示位置」设为「两边显示」。
+> **v1.0.0** · 专为 **DeepSeek Harness 0.4+** 打造的 100% 内嵌式会话归档工作台：零框架 GPU 合成浅色分栏 UI、多词全文检索、实时分页预览、Markdown 导出、跨工作区安全迁移与 4 个安全归档 Agent 工具。
 
-## 安装和切换
+[English](README.en.md) · [更新日志](CHANGELOG.zh-CN.md) · [上游 Archive Manager 1.12.3](https://github.com/MichengAI/dsh-archive-manager/tree/63036e3) · [NOTICE](NOTICE) · [Apache-2.0](LICENSE)
 
-安装包为 `local-dsh-archive-personal-0.7.0.tgz`，包含已编译的宿主和浏览器入口。宿主版本范围为 `>=0.2.2-rc.1 <0.4.0-0`，即同时支持 DSH `0.2.2` 系列与 `0.3` 代际（含 `0.3.0-rc.1` 和 `0.3.0-rc.2`）。从 `0.3` 起官方移除了冷缓存重建所需的折快照入口，因此「缓存重建」卡片只在 `0.2.2` 宿主上提供；`0.3` 上会话在打开时会由宿主自行补齐缓存，其余功能不受影响。个人版与上游在同一工作区服务上注册归档操作。已装上游版时，请先在插件页停用 Archive Manager，切换后仅启用个人版。原会话沿用宿主归档标记，收藏沿用 `archive_manager_favorites`，入口与更新偏好沿用 `DSH_HOME` 下的 `archive-manager/settings.json`。
+---
 
-Windows 桌面版在安装包所在目录执行以下命令。如果使用 Web，请把 `desktop` 改为 `web`。重新打开 DSH 后可在插件列表查看「个人归档」，并在插件详情里直接开关「插件更新」自动检测或一键检查/安装 GitHub Releases 新版本。
+## 核心特性
+
+- **零框架 GPU 合成浅色分栏工作台**：彻底摒弃旧版重型 React 面板，仅保留极薄插槽挂载桥；内部采用细粒度原生 DOM 与 GPU 合成虚拟列表（`translate3d` + `contain: strict`），打字、滚动与批量勾选零 React 重渲染。纯浅色主题直接跟随 DSH 宿主配色。
+  - **宽屏设置页（≥ 840px）**：左侧列表 + 右侧常驻实时只读预览一体工作台。
+  - **窄屏 / 侧栏（< 840px）**：自动收敛为单栏列表 + 平滑侧滑预览抽屉。
+- **多词全文检索与冷会话增量索引**：宿主侧维护 `4096` 会话 / `48M` 码元的指纹校验冷会话索引与 JSONL 快速扫描通道（32 路有界并发）。按 `/` 聚焦搜索框，优先精确短语匹配并支持 2～6 词跨消息 AND 匹配，行内展示命中计数徽章与高亮片段。
+- **分页只读预览与 PKM Markdown 导出**：预览支持「加载更早 / 后续消息」（保留阅读位置）、命中词上下跳转（`1 / N ↑ ↓`）、排版/原文切换、单轮 `#seq` 复制、`Alt+↑ / Alt+↓` 切换上下会话，以及一键复制/导出含 YAML Frontmatter 的 `.md` 文件。
+- **收藏、批量整理与跨工作区安全移动**：支持侧栏收藏星标（全部显示 / 仅已收藏 / 隐藏）、`Shift+Click` 连续多选、未归档页 `7d / 14d / 30d / 90d` 闲置天数试算归档与页内撤回、孤儿子代理清理，以及适配 DSH 0.4 单一归属约束（`WORKSPACE_SESSION_OWNED`）与 `environments.mainDirectory` 的原子跨工作区迁移。
+- **内置 4 个安全归档 Agent 工具（可开关）**：同步上游 `1.12.3` 能力，向普通主会话与定时任务按需挂载 `archive_list`、`archive_sessions`、`archive_history`、`archive_restore`，完整遵循 DSH 权限预设（`read-only` / `workspace-write` 人工审批 / `danger-full-access`）、保护条件与 24 小时恢复冷却，禁止强停与永久删除。
+- **DSH 0.4 原生配置与内置更新检测**：通过 DSH 原生 `Config` / `configForms` 管理入口展示位置、侧栏星标模式、归档工具开关与自动检测更新，并支持在插件详情页一键检查/安装 GitHub Releases 新版本。
+
+---
+
+## 架构概览
+
+```mermaid
+flowchart LR
+  subgraph DSH["DeepSeek Harness 0.4+ (Electron + Cordis)"]
+    subgraph Host["src/host/ · Node.js 24 宿主层"]
+      Index["host/index.ts\nConfig + 回环安全路由"]
+      WS["host/workspace.ts\n冷会话索引 / 批量删除缓冲 / 孤儿诊断"]
+      Move["host/session-move.ts\n0.4 单一归属原子迁移"]
+      Tools["host/archive-tools.ts\n4 个安全 Agent 工具 + 审计日志"]
+    end
+    subgraph Client["src/client/ + src/ui/ · 浏览器内嵌层"]
+      Bridge["client/mount-bridge.ts\n极薄插槽挂载桥"]
+      WB["ui/workbench.ts\n零框架 GPU 合成虚拟列表 + 浅色分栏工作台"]
+      PV["ui/preview-pane.ts\n常驻/侧滑实时预览 + Markdown 导出"]
+      Menus["client/index.ts\n原生 contextMenus + 侧栏星标 + 插件配置卡"]
+    end
+  end
+
+  Host <-->|Typert RPC & 宿主 Store| Client
+  WB <--> PV
+```
+
+目录分层结构：
+
+| 目录 | 职责 |
+| :--- | :--- |
+| `src/shared/` | 跨端共享数据契约、DSH 0.4 设置归一化、多词搜索与导出算法、双语字典（中/英单源表） |
+| `src/host/` | DSH 0.4 Cordis 宿主入口、工作区 overlay、冷会话索引、原子跨区迁移、4 个归档 Agent 工具与更新器 |
+| `src/ui/` | 零框架原生 DOM 浅色工作台、GPU 合成虚拟列表、日期选择器、安全 Markdown 渲染与分栏预览面板 |
+| `src/client/` | 极薄 React 插槽挂载桥、DSH 0.4 `configForms` 配置卡、原生 `contextMenus` 与侧栏收藏星标 |
+
+---
+
+## 安装与升级
+
+- **宿主版本要求**：仅支持 DeepSeek Harness **`0.4.0-rc.1` ～ `0.4.x`**（`engines.dsh: ">=0.4.0-rc.1 <0.5.0-0"`）。DSH `0.2.x / 0.3.x` 用户请停留在 `v0.7.0`。
+- 若已安装上游 `@michengai/dsh-archive-manager`，请先在 DSH 插件页停用上游版，再启用本插件。原归档标记与 `archive_manager_favorites` 收藏数据自动沿用。
+
+在安装包所在目录执行 PowerShell 命令（Web 版将 `desktop` 改为 `web`），安装后重启 DSH：
 
 ```powershell
 $dshCli = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-$archivePackage = (Resolve-Path '.\local-dsh-archive-personal-0.7.0.tgz').Path
-& $dshCli plugin --profile desktop add $archivePackage
+& $dshCli plugin --profile desktop add (Resolve-Path '.\local-dsh-archive-personal-1.0.0.tgz').Path
 ```
 
-## Rust 高性能独立版（`rust/`）
+安装后可在 **「设置 → 个人归档」** 直接使用；在 **「插件 → 个人归档」** 详情页可配置入口展示位置（仅设置 / 仅侧边栏 / 两边显示）、侧栏收藏星标模式、对话归档工具总开关与插件更新检查。
 
-仓库内同步包含完整 Rust 重写版本（[rust/README.md](rust/README.md)）：单文件约 `3.1 MB`，零外部依赖，内置三栏主从式现代 Web UI（深浅双主题 + 中英双语 + 实时内存/延迟遥测），同机实测冷全文检索速度提升 **18.1x**、常驻内存降低 **~90%**。
+---
 
-```bash
-cd rust
-cargo build --release
-./target/release/dsh-archive serve --dsh-home ~/.dsh
-# 或先用内置演示数据体验 UI：
-./target/release/dsh-archive serve --demo
-```
+## 常用快捷键与交互
 
-也可直接从 GitHub 仓库克隆构建并生成离线包安装。归档操作仅隐藏会话，恢复后可继续使用；永久删除会移除会话日志与关联工件。
+| 操作 | 说明 |
+| :--- | :--- |
+| `/` | 快速聚焦搜索框（支持精确短语与 2～6 词无序 AND） |
+| `Shift + Click` | 勾选首条后连续区间批量选中或取消 |
+| `Alt + ↑ / ↓` | 预览面板内直接切换上一条 / 下一条会话 |
+| `Esc` | 关闭当前确认弹窗或窄屏预览抽屉 |
 
-## 交互与工作台特性（0.4.0）
+---
 
-- **高效检索与多词匹配**：按 `/` 键一键聚焦搜索框；支持精确短语优先匹配与空格分隔的多关键词无序 AND 匹配，行内显示命中次数徽章（如 `8 处命中`）与全量 `<mark>` 高亮。
-- **快捷筛选与可移除条件栏**：搜索栏提供「仅收藏」快捷星标按钮与多项目「全部折叠 / 全部展开」按钮；收起筛选面板后自动展示激活条件芯片条，单点 `×` 即可移除单项筛选。
-- **连续区间多选**：勾选首条会话后按住 `Shift` 点击目标行，即可连续选中或取消起止区间内的全部会话。
-- **分页只读预览与会话切换**：已归档与未归档会话均支持无副作用只读预览；预览窗顶栏粘性展示只读标记、消息窗口计数（`{shown} / {total}`）、命中词上下跳转器（`1 / N ↑ ↓`）、单轮 `#seq` 复制，支持「加载更早 / 更新消息」连续扩展阅读，以及底部 `← / →`（或 `Alt+↑ / Alt+↓`）直接切换上下篇会话。
-- **PKM Markdown 导出**：支持在会话更多菜单或预览顶栏一键「复制 Markdown」或「导出 .md」，自动附带结构化 YAML Frontmatter（标题、会话 ID、工作区、时间与归档状态）及安全清洗后的文件名。
+## 从源码构建与验证
 
-## 长列表与后端性能
-
-- **虚拟窗口列表**：筛选结果超过 100 条时，面板只挂载滚动视口附近的会话行及操作锚点段，设置弹窗与侧栏工作区独立记忆滚动位置。
-- **冷会话内存 LRU 缓存**：宿主侧对未加载的冷会话正文提取结果建立带文件指纹（`path|size|mtimeMs`）校验的有界内存 LRU 缓存（上限 64 会话 / 6M 码元），二次检索、翻页预览与导出无需重复解压 `.jsonl.zstd`；在线活跃会话直接读取内存流，删除或迁移时自动逐出。
-- **有界并发与防 I/O 风暴**：正文检索、归档元数据读取与孤儿子代理扫描采用 4 路有界并发并严格保序；存储根目录项目列表单次快照复用；`.zstd` 迁移校验仅解压首帧 Header；HTTP 设置接口严格拦截 >64 KiB 请求体。
-
-## 从源码验证
-
-使用 Node.js 24 和仓库声明的 pnpm 版本安装依赖：
+需使用 **Node.js 24** 与 **pnpm 11.22.0**：
 
 ```powershell
 pnpm install --frozen-lockfile
+pnpm build
 pnpm verify
 pnpm bench:search
 pnpm pack
 ```
 
-个人包名为 `@local/dsh-archive-personal`。上游版本 1.4.1 的提交及本地修改说明见 [NOTICE](NOTICE)。原项目及其完整使用指南可在 [GitHub](https://github.com/MichengAI/dsh-archive-manager/tree/4ff94c44c6bcee5585f0633d873a6f2e3a261c0b) 查看。
+`pnpm verify` 会依次执行 TypeScript 类型检查、分层产物构建、包结构校验、全量单元与集成测试、DSH `0.4.0-rc.1` / `0.4.0-rc.2` 隔离宿主回归矩阵、试打包及生成物边界检查。

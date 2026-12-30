@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile, readFile, stat } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import zlib from "node:zlib";
-import { moveSessionToWorkspace } from "../src/session-move.js";
+import { moveSessionToWorkspace } from "../src/host/session-move.ts";
 
 const CHECKSUM_OPTS = { params: { [zlib.constants.ZSTD_c_checksumFlag]: 1 } };
 
@@ -78,9 +78,12 @@ test("会话跨工作区移动：目标路径与当前 cwd 相同时直接归并
 		sessionPaths: new Map([["s-same", "D:\\shared-path"]]),
 		headers: new Map(),
 	};
-	let coldSnapshotId = null;
+	let cacheWrittenId = null;
 	const mockCache = {
-		coldSnapshot: async (id) => { coldSnapshotId = id; },
+		write: async (session) => { cacheWrittenId = session.id; },
+	};
+	const mockSessionData = {
+		open: async (id) => ({ header: { id, cwd: "D:\\shared-path" }, inheritedEventCount: 0 }),
 	};
 	const lifecycle = [];
 	const session = { running: false };
@@ -90,6 +93,7 @@ test("会话跨工作区移动：目标路径与当前 cwd 相同时直接归并
 	const ctx = {
 		workspaceRegistry: mockRegistry,
 		sessionProjectionCache: mockCache,
+		sessionData: mockSessionData,
 		sessions: {
 			get: () => session,
 			flush: () => lifecycle.push("flush"),
@@ -110,7 +114,7 @@ test("会话跨工作区移动：目标路径与当前 cwd 相同时直接归并
 	assert.equal(res.toWorkspaceId, "ws-2");
 	assert.deepEqual(detached, ["s-same"]);
 	assert.deepEqual(attached, ["s-same"]);
-	assert.equal(coldSnapshotId, "s-same");
+	assert.equal(cacheWrittenId, "s-same");
 });
 
 function sameCwdMoveFixture() {
@@ -264,9 +268,12 @@ test("会话跨工作区物理迁移：影子改写、回读自检、原子切�
 			invalidSessionPaths: new Map(),
 		};
 
-		let coldSnapshotId = null;
+		let cacheWrittenId = null;
 		const mockCache = {
-			coldSnapshot: async (id) => { coldSnapshotId = id; },
+			write: async (session) => { cacheWrittenId = session.id; },
+		};
+		const mockSessionData = {
+			open: async (id) => ({ header: { ...header, id, cwd: targetProject }, inheritedEventCount: 0 }),
 		};
 
 		const mockPersistence = {
@@ -290,6 +297,7 @@ test("会话跨工作区物理迁移：影子改写、回读自检、原子切�
 		const ctx = {
 			workspaceRegistry: mockRegistry,
 			sessionProjectionCache: mockCache,
+			sessionData: mockSessionData,
 			sessionPersistence: mockPersistence,
 			sessions: { get: () => undefined },
 		};
@@ -321,7 +329,7 @@ test("会话跨工作区物理迁移：影子改写、回读自检、原子切�
 			assert.deepEqual(wsB.sessionIds, []);
 			assert.equal(mockRegistry.headers.get(sessionId), header);
 			assert.equal(mockRegistry.sessionPaths.get(sessionId), sourceProject);
-			assert.equal(coldSnapshotId, null);
+			assert.equal(cacheWrittenId, null);
 		}
 		ctx.sessions.get = () => undefined;
 		ctx.agents.get = () => undefined;
@@ -333,7 +341,7 @@ test("会话跨工作区物理迁移：影子改写、回读自检、原子切�
 		assert.equal(result.toWorkspaceId, "ws-b");
 		assert.equal(wsA.sessionIds.includes(sessionId), false);
 		assert.equal(wsB.sessionIds.includes(sessionId), true);
-		assert.equal(coldSnapshotId, sessionId);
+		assert.equal(cacheWrittenId, sessionId);
 
 		// 检查物理文件：源会话目录应已移除
 		let sourceExists = true;
@@ -726,4 +734,87 @@ test("会话跨工作区物理迁移：目标挂接失败且来源重挂受阻�
 	} finally {
 		await rm(tempDir, { recursive: true, force: true }).catch(() => {});
 	}
+});
+
+test("DSH 0.4 单归属 WORKSPACE_SESSION_OWNED 移交与 environments.mainDirectory 解析", async () => {
+	const cwd = join(tmpdir(), "dsham-dsh04-owned");
+	let owner = "ws-1";
+	const ws1 = {
+		id: "ws-1",
+		defaultEnvironmentId: "env-1",
+		record: { sessionIds: ["s-owned"] },
+		get sessionIds() { return this.record.sessionIds; },
+		async detachSession(id) {
+			this.record.sessionIds = this.record.sessionIds.filter((x) => x !== id);
+			if (owner === "ws-1") owner = null;
+		},
+		async attachSession(id) {
+			if (owner && owner !== "ws-1") {
+				const err = new Error("session owned");
+				err.code = "WORKSPACE_SESSION_OWNED";
+				err.ownerId = owner;
+				throw err;
+			}
+			owner = "ws-1";
+			if (!this.record.sessionIds.includes(id)) this.record.sessionIds.push(id);
+		},
+	};
+	const ws2 = {
+		id: "ws-2",
+		defaultEnvironmentId: "env-2",
+		record: { sessionIds: [] },
+		get sessionIds() { return this.record.sessionIds; },
+		async detachSession(id) {
+			this.record.sessionIds = this.record.sessionIds.filter((x) => x !== id);
+			if (owner === "ws-2") owner = null;
+		},
+		async attachSession(id) {
+			if (owner && owner !== "ws-2") {
+				const err = new Error("session owned");
+				err.code = "WORKSPACE_SESSION_OWNED";
+				err.ownerId = owner;
+				throw err;
+			}
+			owner = "ws-2";
+			if (!this.record.sessionIds.includes(id)) this.record.sessionIds.push(id);
+		},
+	};
+	const ctx = {
+		workspaceRegistry: {
+			list: () => [ws1, ws2],
+			environments: { mainDirectory: (envId) => (envId === "env-1" || envId === "env-2" ? cwd : undefined) },
+			readSessionHeader: async () => ({ id: "s-owned", cwd }),
+			sessionPaths: new Map([["s-owned", cwd]]),
+			invalidSessionPaths: new Map(),
+			missingSessionPaths: new Set(),
+		},
+	};
+
+	const res = await moveSessionToWorkspace(ctx, "s-owned", "ws-2");
+	assert.equal(res.ok, true);
+	assert.equal(res.alreadyCwd, true);
+	assert.deepEqual(ws1.sessionIds, []);
+	assert.deepEqual(ws2.sessionIds, ["s-owned"]);
+	assert.equal(owner, "ws-2");
+
+	// 若目标二次 attach 依然失败，必须把来源重挂回去，绝不丢失会话归属
+	ws1.attachSession = async (id) => {
+		owner = "ws-1";
+		if (!ws1.record.sessionIds.includes(id)) ws1.record.sessionIds.push(id);
+	};
+	const boom = new Error("二次 attach 崩溃");
+	let attempts = 0;
+	ws1.attachSession = async (id) => {
+		attempts += 1;
+		if (attempts === 1) {
+			const err = new Error("owned by ws-2");
+			err.code = "WORKSPACE_SESSION_OWNED";
+			err.ownerId = "ws-2";
+			throw err;
+		}
+		throw boom;
+	};
+	await assert.rejects(() => moveSessionToWorkspace(ctx, "s-owned", "ws-1"), (e) => e === boom);
+	assert.deepEqual(ws2.sessionIds, ["s-owned"]);
+	assert.equal(owner, "ws-2");
 });

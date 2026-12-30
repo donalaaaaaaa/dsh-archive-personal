@@ -1,7 +1,7 @@
 // Modified for DSH Personal Archive 0.1.0. See NOTICE.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractConversation, findContentMatch, findTextRange, previewConversation, matchesUpdatedRange, searchArchiveBatches, searchInputSchema } from "../src/archive-discovery.ts";
+import { extractConversation, findContentMatch, findTextRange, previewConversation, matchesUpdatedRange, searchArchiveBatches, searchInputSchema } from "../src/shared/discovery.ts";
 const user = (seq, text) => ({ type: "user/message", seq, data: { role: "user", content: [{ type: "text", text }] } });
 const assistant = (seq, text) => ({ type: "assistant/message", seq, data: { message: { role: "assistant", content: [{ type: "text", text }] } } });
 
@@ -96,7 +96,7 @@ test("搜索参数限制批量大小、关键词和会话 ID，防止无限请�
 });
 
 test("复制成功与拒绝均有明确结果", async () => {
-  const { copySessionText } = await import("../src/archive-discovery.ts");
+  const { copySessionText } = await import("../src/shared/discovery.ts");
   let copied;
   await copySessionText("会话-ID", { writeText: async text => { copied = text; } });
   assert.equal(copied, "会话-ID");

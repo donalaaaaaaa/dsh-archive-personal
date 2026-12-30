@@ -1,19 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test from "node:test";
 import {
 	checkPluginUpdate,
 	compareSemver,
 	isTrustedReleaseDownloadUrl,
-} from "../lib/plugin-updater.js";
+} from "../lib/host/plugin-updater.js";
 import {
-	getAutoCheckUpdates,
-	getUpdateChannel,
-	setAutoCheckUpdates,
-	setUpdateChannel,
-} from "../lib/plugin-settings.js";
+	DEFAULT_AUTO_CHECK_UPDATES,
+	normalizeAutoCheckUpdates,
+	normalizeArchiveManagerSettings,
+} from "../lib/shared/settings.js";
 
 test("compareSemver orders stable and prerelease versions accurately", () => {
 	assert.ok(compareSemver("0.7.0", "0.6.0") > 0);
@@ -70,20 +66,13 @@ test("checkPluginUpdate parses GitHub release metadata and detects updates", asy
 	assert.equal(info.assetName, "local-dsh-archive-personal-0.8.0.tgz");
 });
 
-test("plugin-settings persists autoCheckUpdates and updateChannel atomically", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "dsh-upd-settings-"));
-	const prev = process.env.DSH_HOME;
-	process.env.DSH_HOME = dir;
-	try {
-		assert.equal(await getAutoCheckUpdates(), true);
-		assert.equal(await getUpdateChannel(), "stable");
-		assert.equal(await setAutoCheckUpdates(false), false);
-		assert.equal(await getAutoCheckUpdates(), false);
-		assert.equal(await setUpdateChannel("prerelease"), "prerelease");
-		assert.equal(await getUpdateChannel(), "prerelease");
-	} finally {
-		if (prev === undefined) delete process.env.DSH_HOME;
-		else process.env.DSH_HOME = prev;
-		rmSync(dir, { recursive: true, force: true });
-	}
+test("shared/settings normalizes autoCheckUpdates & full settings cleanly", () => {
+	assert.equal(DEFAULT_AUTO_CHECK_UPDATES, true);
+	assert.equal(normalizeAutoCheckUpdates(undefined), true);
+	assert.equal(normalizeAutoCheckUpdates(false), false);
+	assert.equal(normalizeAutoCheckUpdates("false"), true);
+	assert.deepEqual(
+		normalizeArchiveManagerSettings({ entryLocation: "both", sidebarFavoriteStar: "favorites", archiveToolsEnabled: false, autoCheckUpdates: false }),
+		{ entryLocation: "both", sidebarFavoriteStar: "favorites", archiveToolsEnabled: false, autoCheckUpdates: false },
+	);
 });

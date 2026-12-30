@@ -342,14 +342,14 @@ test("工作区菜单上下文只认工作区行，会话行输入会清空", ()
 });
 
 test("设置导航图标使用独立 mask 注入，不改写宿主 svg", async () => {
-	const source = await readFile(fileURLToPath(new URL("../src/client-styles.ts", import.meta.url)), "utf8");
+	const source = await readFile(fileURLToPath(new URL("../src/ui/styles.ts", import.meta.url)), "utf8");
 	const built = await readFile(CLIENT_BUNDLE, "utf8");
 	for (const text of [source, built]) {
 		assert.match(text, /data-dsham-nav-icon/, "必须带独立标记属性");
 		assert.match(text, /::before/, "必须使用 ::before 伪元素渲染图标");
 		assert.match(text, />\s*svg\s*\{[^}]*display:\s*none/, "必须隐藏宿主 svg");
 	}
-	assert.match(source, /width:calc\(\(100% - 4px\)\/2\)!important/, "分段指示器必须与 2px 内边距对齐");
+	assert.match(source, /\.dsham_wb_tabIndicator\{[^}]*transform:translate3d\(0,0,0\)/, "分段指示器必须走 GPU translate3d 合成");
 
 	const svg = { tagName: "svg" };
 	const button = {
@@ -442,7 +442,7 @@ test("DOM 监听只处理触及目标选择器的变更批次", () => {
 });
 
 test("legacy forked row stylesheet is completely removed from source and build", async () => {
-	const source = await readFile(fileURLToPath(new URL("../src/client.ts", import.meta.url)), "utf8");
+	const source = await readFile(fileURLToPath(new URL("../src/client/index.ts", import.meta.url)), "utf8");
 	const built = await readFile(CLIENT_BUNDLE, "utf8");
 	for (const text of [source, built]) {
 		assert.equal(text.includes("YDXeBa_"), false);
@@ -476,9 +476,9 @@ test("bundle does not require obsolete client-store or client-runtime", () => {
 	assert.equal(alphaRequests.includes("@deepseek-ai/dsh-client-runtime/client"), false);
 });
 
-test("manifest keeps one DSH peer range; obsolete client-store and client-runtime removed", () => {
+test("manifest keeps one DSH 0.4+ peer range; obsolete client-store and client-runtime removed", () => {
 	assert.equal(PACKAGE_MANIFEST.engines?.node, "^22.19.0 || >=24.0.0");
-	assert.equal(PACKAGE_MANIFEST.engines?.dsh, ">=0.2.2-rc.1 <0.4.0-0");
+	assert.equal(PACKAGE_MANIFEST.engines?.dsh, ">=0.4.0-rc.1 <0.5.0-0");
 	assert.equal(PACKAGE_MANIFEST.packageManager, "pnpm@11.22.0");
 	const dshPeerRanges = Object.entries(PACKAGE_MANIFEST.peerDependencies ?? {})
 		.filter(([name]) => name.startsWith("@deepseek-ai/dsh-"))
@@ -488,15 +488,15 @@ test("manifest keeps one DSH peer range; obsolete client-store and client-runtim
 		.map(([, version]) => version);
 	assert.ok(dshPeerRanges.length > 0);
 	assert.equal(new Set(dshPeerRanges).size, 1);
-	assert.equal(dshPeerRanges[0], ">=0.2.2-rc.1 <0.4.0-0");
-	for (const version of ["0.2.2-rc.1", "0.2.2-rc.2", "0.2.2-rc.3", "0.2.2-rc.4", "0.2.2-rc.5", "0.2.9", "0.3.0-alpha.1", "0.3.0-rc.1", "0.3.0-rc.2", "0.3.0"]) {
-		assert.ok(semver.satisfies(version, dshPeerRanges[0], { includePrerelease: true }), `peer 范围必须接纳 0.2.2 与 0.3 代际版本 ${version}`);
+	assert.equal(dshPeerRanges[0], ">=0.4.0-rc.1 <0.5.0-0");
+	for (const version of ["0.4.0-rc.1", "0.4.0-rc.2", "0.4.0", "0.4.1", "0.4.9"]) {
+		assert.ok(semver.satisfies(version, dshPeerRanges[0], { includePrerelease: true }), `peer 范围必须接纳 DSH 0.4 代际版本 ${version}`);
 	}
-	for (const version of ["0.1.0-rc.8", "0.1.1-rc.2", "0.1.2-rc.1", "0.1.5-rc.1", "0.1.5-rc.2", "0.1.5-rc.3", "0.1.6-alpha.1", "0.1.6-alpha.2", "0.1.7-alpha.1", "0.1.7-rc.1", "0.1.7-rc.2", "0.2.0-rc.1", "0.2.0-rc.2", "0.2.1-rc.1", "0.2.1-rc.5", "0.2.0-alpha.1", "0.4.0-rc.1", "0.4.0", "1.0.0"]) {
-		assert.equal(semver.satisfies(version, dshPeerRanges[0], { includePrerelease: true }), false, `不接纳超出 0.2/0.3 代际版本 ${version}`);
+	for (const version of ["0.2.2-rc.1", "0.2.2-rc.3", "0.3.0-rc.1", "0.3.0", "0.5.0-rc.1", "0.5.0", "1.0.0"]) {
+		assert.equal(semver.satisfies(version, dshPeerRanges[0], { includePrerelease: true }), false, `不接纳超出 DSH 0.4 代际的版本 ${version}`);
 	}
 	assert.ok(dshDevelopmentVersions.length > 0);
-	assert.deepEqual([...new Set(dshDevelopmentVersions)], ["0.2.2-rc.3"]);
+	assert.deepEqual([...new Set(dshDevelopmentVersions)], ["0.4.0-rc.2"]);
 	assert.equal(PACKAGE_MANIFEST.peerDependencies?.["@deepseek-ai/dsh-client-store"], undefined);
 	assert.equal(PACKAGE_MANIFEST.peerDependenciesMeta?.["@deepseek-ai/dsh-client-store"], undefined);
 	assert.equal(PACKAGE_MANIFEST.peerDependenciesMeta?.["@deepseek-ai/dsh-client-runtime"], undefined);
@@ -710,41 +710,25 @@ test("archivedDeleteFeedback: skipped 会话不会计入删除成功数", () => 
 	});
 });
 
-function selectionToolbarProps(overrides = {}) {
-	return { selectedCount: 5, hiddenCount: 3, allVisibleSelected: false, selectedVisibleCount: 2, visibleCount: 3, busy: false,
-		t: (key, params = {}) => Object.entries(params).reduce((text, [name, value]) => text.replaceAll("{" + name + "}", String(value)), t.zh[key]),
-		onToggle() {}, onClear() {}, onRestore() {}, onDelete() {}, ...overrides };
-}
-
-function toolbarElements(element) {
-	if (!element || typeof element !== "object") return [];
-	return [element, ...[element.props?.children].flat().flatMap(toolbarElements)];
-}
-
-test("选择栏仅在有选择时显示操作，跨筛选范围始终完整提示", () => {
-	const empty = renderToStaticMarkup(t.ArchiveSelectionToolbar(selectionToolbarProps({ selectedCount: 0, hiddenCount: 0, selectedVisibleCount: 0 })));
-	assert.match(empty, /全选当前筛选结果/);
-	assert.doesNotMatch(empty, /<button|也将参与操作/);
-	const selected = renderToStaticMarkup(t.ArchiveSelectionToolbar(selectionToolbarProps()));
-	assert.match(selected, /已选 5 条/);
-	assert.match(selected, /含当前未显示的 3 条，也将参与操作/);
-	assert.doesNotMatch(selected, /恢复所选<|删除所选</);
-	const visibleOnly = renderToStaticMarkup(t.ArchiveSelectionToolbar(selectionToolbarProps({ hiddenCount: 0 })));
-	assert.doesNotMatch(visibleOnly, /也将参与操作/);
-});
-
-test("选择栏保留全选语义和操作回调，忙碌时禁用所有操作", () => {
-	const calls = [];
-	const props = selectionToolbarProps({ onToggle: value => calls.push(value), onClear: () => calls.push("clear"), onRestore: () => calls.push("restore"), onDelete: () => calls.push("delete") });
-	const elements = toolbarElements(t.ArchiveSelectionToolbar(props));
-	const checkbox = elements.find(el => typeof el.type === "function");
-	assert.equal(checkbox.props.label, "全选当前筛选结果");
-	assert.equal(checkbox.props.indeterminate, true);
-	checkbox.props.onChange({ target: { checked: true } });
-	for (const button of elements.filter(el => typeof el.props?.onClick === "function")) button.props.onClick();
-	assert.deepEqual(calls, [true, "clear", "restore", "delete"]);
-	const busy = toolbarElements(t.ArchiveSelectionToolbar({ ...props, busy: true }));
-	assert.ok(busy.filter(el => el.type === "button" || typeof el.type === "function").every(el => el.props.disabled));
+test("宿主已提供原生 workspaces.archiveAllSessions 时自动隐藏重复工作区归档项", async () => {
+	assert.equal(t.hasNativeWorkspaceArchive({ archiveAllSessions: async () => {} }), true);
+	assert.equal(t.hasNativeWorkspaceArchive({}), false);
+	const registeredMenus = [];
+	const fakeContext = {
+		workspaces: {
+			list: { getSnapshot: () => ({ items: [{ workspaceId: "w1", path: "/test/w1", sessionIds: ["s1"] }], archivedSessionIds: [] }) },
+			archiveAllSessions: async () => {},
+		},
+		sessions: { list: { getSnapshot: () => ({ byId: { s1: { id: "s1", title: "Task 1" } } }) } },
+		locale: { register: () => () => {}, bind: () => (key) => key },
+		slots: { inject: () => () => {}, register: () => () => {}, entries: () => [] },
+		effect: (fn) => fn(),
+		get: (name) => name === "contextMenus" ? { register: (def) => { registeredMenus.push(def); return () => {}; } } : undefined,
+	};
+	await bundle.apply(fakeContext);
+	const wsContribution = registeredMenus.find((m) => m.id === "archive-manager.workspace-actions");
+	const entries = wsContribution.resolve({ workspaceId: "w1", path: "/test/w1", displayTitle: "WS" });
+	assert.deepEqual(entries.map((e) => e.id), ["copy-workspace-path", "open-in-explorer"]);
 });
 
 test("未归档列表排除已归档、子代理和空白占位，保留跨项目与未分组会话", () => {
